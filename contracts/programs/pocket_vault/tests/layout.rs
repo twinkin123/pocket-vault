@@ -34,7 +34,6 @@ fn dump_layout() {
     disc!("ix.withdraw_fees", ix::WithdrawFees);
     disc!("ix.pay_promoter", ix::PayPromoter);
     disc!("ix.set_fee_wallet", ix::SetFeeWallet);
-    disc!("ix.migrate_config", ix::MigrateConfig);
     disc!("acct.Config", Config);
     disc!("acct.Species", Species);
     disc!("acct.Player", Player);
@@ -67,7 +66,7 @@ fn dump_layout() {
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Player\":\"{}\"", hex(&b)));
     let mut b = vec![];
-    Creature { owner: k, species: 12, base_price: 3_000_000_000, value: 6_000_000_000, active: true, carry: 77, bump: 248, lots: vec![Lot { amount: 3_000_000_000, pending: 11, snap: 500, start: 1_799_000_000 }, Lot { amount: 3_000_000_000, pending: 22, snap: 900, start: 1_799_500_000 }] }
+    Creature { owner: k, species: 12, base_price: 3_000_000_000, value: 6_000_000_000, active: true, carry: 77, bump: 248, lots: vec![Lot { amount: 3_000_000_000, pending: 11, snap: 500, ready_at: 1_799_000_000 }, Lot { amount: 3_000_000_000, pending: 22, snap: 900, ready_at: 1_799_500_000 }] }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Creature\":\"{}\"", hex(&b)));
     let mut b = vec![];

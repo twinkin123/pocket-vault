@@ -1,11 +1,11 @@
-// Choose the wallet the 5% sell and move fees are sent to.
+// Choose the wallet the 5% withdrawal fee is sent to.
 //
 //   node scripts/set-fee-wallet.mjs --program <PROGRAM_ID> --key <admin key file> --wallet <fee wallet address>
 //   ... --wallet treasury    go back to collecting fees in the contract's treasury
 //   ... --dry                show what would happen, send nothing
 //
 // Until a fee wallet is set, fees collect in the treasury. Once it is set,
-// each fee goes straight to that wallet when a player sells or moves value.
+// each fee goes straight to that wallet when a player withdraws.
 // --key   the admin's key file. Keep it private.
 // --rpc   network address. Default: https://api.devnet.solana.com
 import * as web3 from '@solana/web3.js';

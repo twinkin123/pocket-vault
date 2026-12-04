@@ -10,8 +10,7 @@ const svm = new LiteSVM(), dec = getTransactionDecoder();
 const payer = web3.Keypair.generate(); svm.airdrop(payer.publicKey.toBase58(), 10_000_000_000n);
 const programKeypair = web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(new URL('../build/pocket_vault-keypair.json', import.meta.url)))));
 const newBytes = fs.readFileSync(new URL('../build/pocket_vault.so', import.meta.url));
-// PV_OLD=<file> deploys an older build first, to rehearse upgrading a live program to the current one.
-const bytes = process.env.PV_OLD ? fs.readFileSync(process.env.PV_OLD) : newBytes;
+const bytes = newBytes; // deploy the current build, then upgrade it in place with the same build
 { const k = svm.getClock(); k.unixTimestamp = 1_800_000_000n; svm.setClock(k); } // a realistic date, like a real network
 let sent = 0;
 const net = {
@@ -36,12 +35,9 @@ const P = payer.publicKey, warp = secs => { const k = svm.getClock(); k.unixTime
 await net.send([chain.ix.addSpecies(P, 0, 100_000_000), chain.ix.fundRewards(P, 1_000_000_000)], [payer]);
 await net.send([chain.ix.register(P), chain.ix.buy(P, 0)], [payer]);
 await upgrade(net, { payer, programId: out.programId, bufferKeypair: web3.Keypair.generate(), bytes: newBytes, log: m => console.log('  ' + m) });
-// an older deployment needs its settings account widened once; on a current one this does nothing
-await net.send([chain.ix.migrateConfig(P)], [payer]);
-await net.send([chain.ix.migrateConfig(P)], [payer]); // safe to repeat
 const cfg2 = chain.decode.config(svm.getAccount(chain.pdas.config().toBase58()).data);
 good = good && cfg2.rateIndex && cfg2.rateIndex.every(x => x >= 2 ** 40) && cfg2.tiersBps[3] === 250 && cfg2.admin.equals(P);
-console.log('settings after the upgrade: rate index', cfg2.rateIndex ? 'present' : 'MISSING', '| admin kept:', cfg2.admin.equals(P));
+console.log('settings after the upgrade: admin kept:', cfg2.admin.equals(P));
 warp(3 * 86400);
 const before = svm.getBalance(P.toBase58());
 await net.send([chain.ix.collect(P, [0])], [payer]);

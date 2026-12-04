@@ -48,12 +48,7 @@ console.log('Network ', rpc);
 console.log('Admin   ', dry ? '(dry run)' : admin.publicKey.toBase58());
 
 if (!(await exists(chain.pdas.config()))) await send('initialize (rates, 30-day hold, 5% fees)', chain.ix.initialize(admin.publicKey, PARAMS));
-else {
-  console.log('skip: already initialized');
-  // A program set up before the rate index existed needs its settings account widened once, after the upgrade.
-  const info = dry ? null : await conn.getAccountInfo(chain.pdas.config());
-  if (info && chain.decode.config(info.data).rateIndex === null) await send('migrate settings (rate index and running totals)', chain.ix.migrateConfig(admin.publicKey));
-}
+else console.log('skip: already initialized');
 
 for (let id = 0; id < PRICES_SOL.length; id++) {
   if (await exists(chain.pdas.species(id))) { console.log('skip: creature', id, 'already in the shop'); continue; }

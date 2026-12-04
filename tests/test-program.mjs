@@ -71,7 +71,7 @@ ok('register', send([ix.register(O)], [owner]) === null && pl().balance === 0 &&
 let w = lamports(O);
 ok('buy a 1 SOL creature from the wallet', send([ix.buy(O, 6)], [owner]) === null && cr(6).value === SOL && pl().balance === 0);
 ok('  the wallet paid the price (plus the small account rent and network fee)', w - lamports(O) > SOL && w - lamports(O) < 1.01 * SOL, String(w - lamports(O)));
-ok('  it is one stake, it counts, and it started now', lots(6).join() === String(SOL) && cr(6).active && pl().activeCount === 1 && cr(6).lots[0].start === now());
+ok('  it is one stake, it counts, and it started now', lots(6).join() === String(SOL) && cr(6).active && pl().activeCount === 1 && cr(6).lots[0].readyAt === now() + 30 * DAY);
 ok('buying the same creature twice is refused', send([ix.buy(O, 6)], [owner]) !== null);
 ok('nobody else can buy for you', (() => { const i = ix.buy(O, 0); i.keys[0].isSigner = false; return send([i], [stranger]) !== null; })());
 const t0 = now();
@@ -80,7 +80,7 @@ const t0 = now();
 warp(2 * DAY);
 ok('after 2 days at 0.5% a day, 0.01 SOL is waiting', waiting([6]) === 0.01 * SOL, String(waiting([6])));
 ok('power up with 0.5 SOL on day 2', send([ix.addValue(O, 6, 0.5 * SOL)], [owner]) === null && cr(6).value === 1.5 * SOL);
-ok('  it is a second stake; the first one kept its start', lots(6).join() === [SOL, 0.5 * SOL].join() && cr(6).lots[0].start === t0 && cr(6).lots[1].start === t0 + 2 * DAY);
+ok('  it is a second stake; the first one kept its start', lots(6).join() === [SOL, 0.5 * SOL].join() && cr(6).lots[0].readyAt === t0 + 30 * DAY && cr(6).lots[1].readyAt === t0 + 32 * DAY);
 ok('  what the first stake had earned is still waiting', cr(6).lots[0].pending + cr(6).lots[1].pending <= 0.01 * SOL && waiting([6]) === 0.01 * SOL);
 invariants('after buying and powering up');
 
@@ -108,7 +108,7 @@ ok('  next day: 2.5% on 1.9 SOL more', near(waiting(ALL), 0.045 * SOL + 0.0475 *
   ok('reinvest', send([ix.reinvest(O, ALL)], [owner]) === null);
   const after = cr(6);
   ok('  each stake grew by exactly what it had earned', after.lots[0].amount === SOL + wait6[0] && after.lots[1].amount === 0.5 * SOL + wait6[1] && wait6[0] > 1.9 * wait6[1], JSON.stringify(wait6));
-  ok('  no stake\'s timer moved', after.lots[0].start === before.lots[0].start && after.lots[1].start === before.lots[1].start);
+  ok('  no stake\'s timer moved', after.lots[0].readyAt === before.lots[0].readyAt && after.lots[1].readyAt === before.lots[1].readyAt);
   ok('  the SOL moved from the rewards pool into the vault', rw - lamports(P.rewards()) === total && lamports(P.vault()) - vt === total && waiting(ALL) === 0, JSON.stringify([rw - lamports(P.rewards()), total]));
   ok('reinvesting with nothing waiting is refused (6007)', send([ix.reinvest(O, ALL)], [owner]) === 6007);
 }
@@ -133,7 +133,7 @@ warp(1);
   const c0 = cr(6), pocket = pl().balance, vt = lamports(P.vault()), first = c0.lots[0].amount, w0 = lamports(O);
   ok('on day 30 the first stake unlocks, with everything reinvested into it', send([ix.unlock(O, 6)], [owner]) === null && pl().balance - pocket === first && first > SOL, String(pl().balance - pocket));
   ok('  no fee: the whole stake left the vault for the Pocket, and the wallet was not paid', vt - lamports(P.vault()) === first && w0 - lamports(O) === 5000);
-  ok('  the day-2 power-up is still locked in the creature', cr(6).lots.length === 1 && cr(6).lots[0].start === t0 + 2 * DAY && cr(6).value === cr(6).lots[0].amount);
+  ok('  the day-2 power-up is still locked in the creature', cr(6).lots.length === 1 && cr(6).lots[0].readyAt === t0 + 32 * DAY && cr(6).value === cr(6).lots[0].amount);
   ok('  its power is now below its price, so it stopped counting (5 -> 4)', !cr(6).active && pl().activeCount === 4);
   ok('  what that stake had waiting can still be collected', cr(6).carry > 0 && send([ix.collect(O, ALL)], [stranger]) === null && cr(6).carry === 0);
   ok('unlocking again finds nothing ready (6025)', send([ix.unlock(O, 6)], [owner]) === 6025);
@@ -197,6 +197,19 @@ invariants('after the pause');
   ok('once the pool is funded again, what was waiting is paid', send([ix.fundRewards(A, 30 * SOL)], [admin]) === null && cr(6, S).carry > 0 && send([ix.collect(S, [6])], [stranger]) === null && cr(6, S).carry === 0 && pl(S).balance > 0);
 }
 invariants('after the pool ran dry');
+
+// ---- a stake keeps the lock it was made with, even if the admin changes the hold time later
+{
+  const k = web3.Keypair.generate(), S = k.publicKey; svm.airdrop(S.toBase58(), BigInt(100 * SOL)); everyone.push([S, [6]]);
+  ok('a player buys a 1 SOL creature under the 30-day hold', send([ix.register(S), ix.buy(S, 6)], [k]) === null);
+  const ready = cr(6, S).lots[0].readyAt;
+  ok('admin lengthens the hold to 90 days', send([ix.setParams(A, { ...RULES, holdSecs: 90 * DAY })], [admin]) === null && config().holdSecs === 90 * DAY);
+  ok('  the existing stake still unlocks on its original day', cr(6, S).lots[0].readyAt === ready && (warp(30 * DAY), send([ix.unlock(S, 6)], [k]) === null));
+  ok('  a stake made now gets the new 90 days', send([ix.addValue(S, 6, SOL)], [k]) === null && cr(6, S).lots[0].readyAt === now() + 90 * DAY);
+  ok('admin shortens the hold to 1 day', send([ix.setParams(A, { ...RULES, holdSecs: DAY })], [admin]) === null);
+  ok('  the 90-day stake is not released early (6025)', (warp(2 * DAY), send([ix.unlock(S, 6)], [k]) === 6025));
+  ok('admin puts the hold back to 30 days', send([ix.setParams(A, RULES)], [admin]) === null && config().holdSecs === 30 * DAY);
+}
 
 // ---- a rate change only affects the time after it
 {

@@ -5,7 +5,7 @@
 //
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
-const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_fee_wallet": "6cf24f4fcb776dd3", "migrate_config": "5c833a69d29ae0c1", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
+const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_fee_wallet": "6cf24f4fcb776dd3", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
 const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd", "FeeConfig": "8f3492bbdb7b4c9b"};
 export const LAMPORTS = 1_000_000_000;
 const INDEX_BASE = 2 ** 40; // where the program's rate index starts
@@ -31,7 +31,6 @@ function reader(data) {
     u16: () => { const x = v.getUint16(o, true); o += 2; return x; },
     u64: () => { const x = v.getBigUint64(o, true); o += 8; return Number(x); },
     i64: () => { const x = v.getBigInt64(o, true); o += 8; return Number(x); },
-    left: () => d.byteLength - o,
     u32: () => { const x = v.getUint32(o, true); o += 4; return x; },
   };
 }
@@ -62,7 +61,7 @@ export function makeChain(web3, cfg) {
   const W = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: true });
   const R = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: false });
   // The wallet the admin has set to receive the 5% fees (null: fees stay in the treasury).
-  // fetchState keeps it up to date; sell and moveValue must pass it or the program refuses.
+  // fetchState keeps it up to date; withdraw must pass it or the program refuses.
   let feeWallet = null;
   const feeAccounts = w => [R(pdas.feeConfig()), w ? W(w) : NONE];
   const NONE = { pubkey: programId, isSigner: false, isWritable: false }; // how an optional account is left out
@@ -82,8 +81,6 @@ export function makeChain(web3, cfg) {
     updateSpecies: (admin, id, priceLamports, onSale) => make('update_species',
       [R(admin, true), R(pdas.config()), W(pdas.species(id))], u64(priceLamports), u8(onSale ? 1 : 0)),
     register: owner => make('register', [W(owner, true), W(pdas.config()), W(pdas.player(owner)), R(SYS)]),
-    // Admin, once after upgrading an older deployment: makes room for the rate index and totals.
-    migrateConfig: admin => make('migrate_config', [W(admin, true), W(pdas.config()), R(SYS)]),
     // Plain SOL transfer. Used to give the device key a little SOL for network fees, and to send it back.
     fund: (from, to, lamports) => SystemProgram.transfer({ fromPubkey: pk(from), toPubkey: pk(to), lamports }),
     // Pocket to wallet. The only way SOL reaches the wallet, and the only fee (5%). Always the owner's wallet.
@@ -121,7 +118,7 @@ export function makeChain(web3, cfg) {
       [W(funder, true), R(pdas.config()), W(pdas.rewards()), R(SYS)], u64(lamports)),
     withdrawFees: (admin, lamports) => make('withdraw_fees',
       [W(admin, true), R(pdas.config()), W(pdas.treasury()), R(SYS)], u64(lamports)),
-    // Admin: choose the wallet the 5% sell and move fees go to. Pass null to send them to the treasury again.
+    // Admin: choose the wallet the 5% withdrawal fee goes to. Pass null to send it to the treasury again.
     setFeeWallet: (admin, wallet) => make('set_fee_wallet',
       [W(admin, true), R(pdas.config()), W(pdas.feeConfig()), R(SYS)], wallet ? pk(wallet).toBytes() : new Uint8Array(32)),
     // Admin: pay a promoter a set fee from the treasury (collected fees) to their wallet.
@@ -131,15 +128,13 @@ export function makeChain(web3, cfg) {
 
   const check = (r, name) => { if (r.tag() !== ACCT[name]) throw new Error('Not a ' + name + ' account'); };
   const decode = {
-    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], holdSecs: r.i64(), sellFeeBps: r.u16(), moveFeeBps: r.u16(), totalPrincipal: r.u64(), paused: r.bool(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(),
-      // added with the rate index; missing on a program that has not been migrated yet
-      ...(r.left() >= 56 ? { rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() } : { rateIndex: null, indexAt: 0, totalPaid: null, players: null }) }; },
+    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], holdSecs: r.i64(), sellFeeBps: r.u16(), moveFeeBps: r.u16(), totalPrincipal: r.u64(), paused: r.bool(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
     species: data => { const r = reader(data); check(r, 'Species'); return { id: r.u8(), price: r.u64(), onSale: r.bool(), bump: r.u8() }; },
     player: data => { const r = reader(data); check(r, 'Player'); return { owner: new PublicKey(r.key()), kindsOwned: r.u8(), activeCount: r.u8(), activeValue: r.u64(), acc: r.u64(), indexMark: r.u64(), totalEarned: r.u64(), balance: r.u64(), sessionKey: new PublicKey(r.key()), sessionExpires: r.i64(), bump: r.u8() }; },
     feeConfig: data => { const r = reader(data); check(r, 'FeeConfig'); const w = new PublicKey(r.key()); return { wallet: w.equals(PublicKey.default) ? null : w, bump: r.u8() }; },
     refConfig: data => { const r = reader(data); check(r, 'RefConfig'); return { minStake: r.u64(), bounds: [r.u64(), r.u64(), r.u64(), r.u64()], bps: [r.u16(), r.u16(), r.u16(), r.u16(), r.u16()], bump: r.u8() }; },
     refInfo: data => { const r = reader(data); check(r, 'RefInfo'); const o = { owner: new PublicKey(r.key()), referrer: new PublicKey(r.key()), pending: r.u64(), total: r.u64(), friends: r.u32(), bump: r.u8() }; o.hasReferrer = !o.referrer.equals(PublicKey.default); return o; },
-    creature: data => { const r = reader(data); check(r, 'Creature'); const o = { owner: new PublicKey(r.key()), species: r.u8(), basePrice: r.u64(), value: r.u64(), active: r.bool(), carry: r.u64(), bump: r.u8(), lots: [] }; for (let n = r.u32(); n > 0; n--) o.lots.push({ amount: r.u64(), pending: r.u64(), snap: r.u64(), start: r.i64() }); return o; },
+    creature: data => { const r = reader(data); check(r, 'Creature'); const o = { owner: new PublicKey(r.key()), species: r.u8(), basePrice: r.u64(), value: r.u64(), active: r.bool(), carry: r.u64(), bump: r.u8(), lots: [] }; for (let n = r.u32(); n > 0; n--) o.lots.push({ amount: r.u64(), pending: r.u64(), snap: r.u64(), readyAt: r.i64() }); return o; },
   };
 
   // Everything the game needs for one player, read in two network calls.
@@ -208,7 +203,7 @@ export function makeChain(web3, cfg) {
   // The player's running rate total (`acc`) as it would be right now, worked out the way the program does.
   function accNow(config, player, nowSecs) {
     const n = player.activeValue > 0 ? Math.min(4, Math.max(1, player.activeCount)) : 0;
-    if (!n || !config.rateIndex || player.indexMark < INDEX_BASE) return BigInt(player.acc);
+    if (!n || player.indexMark < INDEX_BASE) return BigInt(player.acc);
     const index = BigInt(config.rateIndex[n - 1]) + BigInt(config.tiersBps[n - 1]) * BigInt(Math.max(0, Math.floor(nowSecs) - config.indexAt));
     const d = index - BigInt(player.indexMark);
     return BigInt(player.acc) + (d > 0n ? d : 0n);

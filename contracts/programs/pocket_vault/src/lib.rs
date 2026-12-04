@@ -1,35 +1,56 @@
-//! Pocket Vault: creature vault program for Solana (Anchor).
+//! Pocket Vault: creature staking program for Solana (Anchor).
 //!
-//! DRAFT. Not audited, not deployed. Devnet testing only until it has had a
-//! professional audit and legal review.
+//! DRAFT. Not audited. Test networks only until it has had a professional
+//! audit and legal review.
 //!
 //! Everything is paid in SOL. Amounts are in lamports (1 SOL = 1,000,000,000).
-//! Money is kept in three separate accounts that only this program can sign for:
 //!
-//!   vault    : players' principal in SOL. Always equals the sum of all creature
-//!              values. No admin instruction can take money out of it.
-//!   rewards  : the pool that earnings are paid from. Anyone can fund it.
-//!   treasury : the 5% sell and move fees. Only the admin can withdraw it.
+//! What a player does
+//!   buy / add_value  Pay for a creature or power one up. Each payment is its
+//!                    own stake (`Lot`) with its own lock; a later payment
+//!                    never changes an earlier stake's unlock time. Paid from
+//!                    the Pocket first, then the wallet. Signed by the wallet.
+//!   collect          Earnings go to the player's Pocket. Anyone can send it.
+//!   reinvest         Each stake's earnings are added to that same stake.
+//!   unlock           Stakes whose lock is over move to the Pocket. No fee.
+//!   withdraw         Pocket to wallet, minus the withdrawal fee. This is the
+//!                    only way SOL reaches a wallet and the only fee.
 //!
-//! Earnings build up at the daily rate until the player collects or reinvests;
-//! there is no cap. Earnings are only ever paid from `rewards`. If that pool is empty, players
-//! keep what they are owed as `pending`, but nothing is paid until it is funded.
-//! The program never pays one player's earnings out of another player's
-//! principal.
+//! Earning. Every stake earns. The daily rate depends on how many of the
+//! player's creatures "count" (power at least the price they were bought
+//! at): tier 1 to 4, with at least tier 1 while anything is staked. Rates can
+//! be changed by the admin, but a change only affects the time after it (see
+//! `math::index_now`). A stake keeps earning after its lock ends, until it is
+//! unlocked.
 //!
-//! Referrals. A player who was invited pays a disclosed share of each stake
-//! (5% to 15%, by the size of that stake) to the player who invited them.
-//! The share comes out of the invited player's own stake, so their creature
-//! starts at the rest. It is held on the inviter's referral record until the
-//! inviter claims it. It never comes from the vault or the rewards pool, so
-//! every creature stays fully backed. One level only.
+//! Where the money sits. Three accounts that only this program can sign for:
+//!   vault    : everything staked. Always equals the sum of all stakes. No
+//!              admin instruction can take money out of it; only `unlock` does.
+//!   rewards  : the pool earnings are paid from. Anyone can fund it. If it is
+//!              empty, earnings wait; they are never paid from the vault.
+//!   treasury : withdrawal fees (unless a fee wallet is set) and anything the
+//!              admin adds. Pays referral shares and promoter fees. The admin
+//!              can withdraw it.
+//! A player's Pocket is held as lamports on their own `Player` account.
 //!
-//! Game balance and sessions. A player keeps SOL for buying in a game balance
-//! (held on their own player account). With one wallet approval they can give
-//! a key kept on their device permission to play for a limited time. That key
-//! can only buy, add value, rest, move value and reinvest. It can never send
-//! SOL to any wallet: withdrawing and selling always need the owner's wallet,
-//! and collecting always pays the owner's wallet.
+//! Referrals. An invited player gets the full power they pay for. The inviter
+//! is owed a share of each of their stakes (5% to 15% by size), paid from the
+//! treasury into the inviter's Pocket when claimed. If the treasury is short
+//! it pays what it has and the rest stays owed. One level only.
+//!
+//! Device key. With a wallet approval a player can let a key kept on their
+//! device act for up to 7 days. That key can only reinvest and unlock. It can
+//! never buy, power up or withdraw, so it can never move SOL to or from a
+//! wallet.
+//!
+//! Layout notes for anyone changing this file. Account fields are stored in
+//! the order they are declared, and error numbers follow the order of
+//! `VaultError`, which the client mirrors by position. Add new fields and new
+//! errors at the end. A few names are older than the rules they now carry:
+//! `Player::active_count` is the number of creatures that count,
+//! `Player::active_value` is everything the player has staked,
+//! `Creature::active` means "counts", `Config::sell_fee_bps` is the
+//! withdrawal fee and `Config::move_fee_bps` is unused.
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{self, Transfer};
@@ -41,15 +62,13 @@ pub const MAX_RATE_BPS: u16 = 250; // 2.5% a day
 pub const MAX_FEE_BPS: u16 = 1_000; // 10%
 pub const MAX_REF_BPS: u16 = 1_500; // a referral share can never be more than 15% of a stake
 pub const MAX_HOLD_SECS: i64 = 365 * 86_400;
+/// How many rate tiers there are: one, two, three, and four or more creatures.
 pub const TEAM_SIZE: usize = 4;
 /// The most stakes one creature can hold at once. Unlock some to make room.
 pub const MAX_LOTS: usize = 32;
-/// Where the rate index starts. It is far above any clock time, so a mark
-/// below it can only be a time stamp left by the program version that came
-/// before the index (see `Player::accrue`).
+/// Where the rate index starts. A player whose mark is below this has nothing
+/// staked yet (see `Player::update`).
 pub const INDEX_BASE: u64 = 1 << 40;
-/// Clock times before this (September 2020) are not real time stamps.
-pub const OLDEST_STAMP: u64 = 1_600_000_000;
 /// A device permission can last at most this long before the wallet must approve again.
 pub const MAX_SESSION_SECS: i64 = 7 * 86_400;
 
@@ -57,41 +76,6 @@ pub const MAX_SESSION_SECS: i64 = 7 * 86_400;
 pub mod math {
     pub const BPS: u128 = 10_000;
     pub const DAY: u128 = 86_400;
-
-    /// How many creatures can be active at once. Every player has all four
-    /// team spots from the start.
-    pub fn max_spots(_kinds_owned: u8) -> u8 {
-        super::TEAM_SIZE as u8
-    }
-
-    /// Daily rate in basis points for a team of `active` creatures.
-    pub fn rate_bps(tiers: &[u16; 4], active: u8, kinds_owned: u8) -> u16 {
-        let n = active.min(max_spots(kinds_owned)).min(4);
-        if n == 0 {
-            0
-        } else {
-            tiers[(n - 1) as usize]
-        }
-    }
-
-    /// One day of earnings on `active_value` at `rate` basis points.
-    pub fn one_day(active_value: u64, rate: u16) -> u64 {
-        (active_value as u128 * rate as u128 / BPS) as u64
-    }
-
-    /// New pending amount after `elapsed` seconds. Earnings build up at the
-    /// daily rate for as long as the player is away. There is no cap: nothing
-    /// is lost by collecting late.
-    pub fn accrue(pending: u64, active_value: u64, rate: u16, elapsed: i64) -> u64 {
-        if elapsed <= 0 || rate == 0 || active_value == 0 {
-            return pending;
-        }
-        // 100 years is far beyond any real gap and keeps the multiplication
-        // inside u128 for any input.
-        let secs = (elapsed as u128).min(100 * 365 * DAY);
-        let earned = active_value as u128 * rate as u128 * secs / (BPS * DAY);
-        (pending as u128 + earned).min(u64::MAX as u128) as u64
-    }
 
     /// The rate index: daily rate (in basis points) added up over time, in
     /// basis-point-seconds. It only ever grows. Earnings between two moments
@@ -172,46 +156,9 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Admin, once, after upgrading a program that was set up before the
-    /// rate index existed: makes room for the new settings and starts the
-    /// index from now. Does nothing if it has already been done.
-    pub fn migrate_config(ctx: Context<MigrateConfig>) -> Result<()> {
-        let info = ctx.accounts.config.to_account_info();
-        let new_len = 8 + Config::INIT_SPACE;
-        let old_len = info.data_len();
-        {
-            let data = info.try_borrow_data()?;
-            require!(old_len >= 40 && data[..8] == *Config::DISCRIMINATOR, VaultError::NotAdmin);
-            require!(data[8..40] == ctx.accounts.admin.key().to_bytes(), VaultError::NotAdmin);
-        }
-        if old_len >= new_len {
-            return Ok(());
-        }
-        let need = Rent::get()?.minimum_balance(new_len).saturating_sub(info.lamports());
-        if need > 0 {
-            system_program::transfer(
-                CpiContext::new(
-                    ctx.accounts.system_program.key(),
-                    Transfer { from: ctx.accounts.admin.to_account_info(), to: info.clone() },
-                ),
-                need,
-            )?;
-        }
-        info.resize(new_len)?;
-        // The new space is all zeros: nothing paid, no players counted. The
-        // index starts at its base, from now.
-        let now = Clock::get()?.unix_timestamp;
-        let mut data = info.try_borrow_mut_data()?;
-        for i in 0..4 {
-            let at = old_len + i * 8;
-            data[at..at + 8].copy_from_slice(&INDEX_BASE.to_le_bytes());
-        }
-        let at = old_len + 4 * 8;
-        data[at..at + 8].copy_from_slice(&now.to_le_bytes());
-        Ok(())
-    }
-
-    /// Admin: change rates, hold time or fees, within the hard limits.
+    /// Admin: change rates, hold time or fees, within the hard limits. A new
+    /// hold time applies to stakes made from now on; existing stakes keep the
+    /// unlock time they were made with.
     pub fn set_params(
         ctx: Context<AdminOnly>,
         tiers_bps: [u16; 4],
@@ -401,7 +348,7 @@ pub mod pocket_vault {
         c.active = true; // it counts toward the rate: its power is its price
         c.carry = 0;
         c.bump = ctx.bumps.creature;
-        c.lots = vec![Lot { amount: price, pending: 0, snap: player.acc, start: now }];
+        c.lots = vec![Lot { amount: price, pending: 0, snap: player.acc, ready_at: now.saturating_add(cfg.hold_secs) }];
         player.active_count = player.active_count.checked_add(1).ok_or(VaultError::Overflow)?;
         player.active_value = add(player.active_value, price)?;
         player.remark(cfg, now);
@@ -424,7 +371,7 @@ pub mod pocket_vault {
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
         require!(c.lots.len() < MAX_LOTS, VaultError::TooManyStakes);
-        c.lots.push(Lot { amount, pending: 0, snap: player.acc, start: now });
+        c.lots.push(Lot { amount, pending: 0, snap: player.acc, ready_at: now.saturating_add(cfg.hold_secs) });
         c.value = add(c.value, amount)?;
         if !c.active && c.value >= c.base_price {
             c.active = true;
@@ -534,10 +481,9 @@ pub mod pocket_vault {
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
         c.settle(player.acc);
-        let hold = cfg.hold_secs;
         let (mut out, mut waiting) = (0u64, 0u64);
         c.lots.retain(|l| {
-            if now >= l.start.saturating_add(hold) {
+            if now >= l.ready_at {
                 out = out.saturating_add(l.amount);
                 waiting = waiting.saturating_add(l.pending);
                 false
@@ -968,8 +914,9 @@ pub struct Lot {
     pub pending: u64,
     /// The player's `acc` when this stake was last brought up to date.
     pub snap: u64,
-    /// When the stake was made. It can be unlocked `hold_secs` after this.
-    pub start: i64,
+    /// When the stake can be unlocked: the moment it was made plus the hold
+    /// time in force then. Fixed for the life of the stake.
+    pub ready_at: i64,
 }
 
 #[account]
@@ -1104,18 +1051,6 @@ pub struct SetReferral<'info> {
     pub config: Account<'info, Config>,
     #[account(init_if_needed, payer = admin, space = 8 + RefConfig::INIT_SPACE, seeds = [b"refcfg"], bump)]
     pub ref_config: Account<'info, RefConfig>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct MigrateConfig<'info> {
-    #[account(mut)]
-    pub admin: Signer<'info>,
-    /// CHECK: the address is checked by the seeds; the owner, the account kind
-    /// and the admin stored in it are checked by hand, because an account from
-    /// before the upgrade is too short to load the normal way.
-    #[account(mut, seeds = [b"config"], bump, owner = crate::ID)]
-    pub config: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1297,6 +1232,10 @@ pub struct PayPromoter<'info> {
 
 // ---------------------------------------------------------------- errors
 
+// The client reads these by position (6000 + index), so the order is fixed:
+// add new errors at the end and never remove one. TeamFull, NotActive,
+// MoveTooLarge, SameCreature, StillHeld and RestOneFirst belong to rules that
+// no longer exist and are kept only to hold their numbers.
 #[error_code]
 pub enum VaultError {
     #[msg("Only the admin can do this")]
@@ -1359,59 +1298,7 @@ pub enum VaultError {
 mod tests {
     use super::math::*;
 
-    const TIERS: [u16; 4] = [50, 100, 150, 250];
     const SOL: u64 = 1_000_000_000; // lamports in one SOL
-
-    #[test]
-    fn every_player_has_four_spots() {
-        assert_eq!(max_spots(0), 4);
-        assert_eq!(max_spots(1), 4);
-        assert_eq!(max_spots(21), 4);
-    }
-
-    #[test]
-    fn rate_follows_team_size_and_spots() {
-        assert_eq!(rate_bps(&TIERS, 0, 0), 0);
-        assert_eq!(rate_bps(&TIERS, 1, 1), 50);
-        assert_eq!(rate_bps(&TIERS, 2, 2), 100);
-        assert_eq!(rate_bps(&TIERS, 3, 3), 150);
-        // the rate depends only on how many are active, not on how many kinds are owned
-        assert_eq!(rate_bps(&TIERS, 4, 4), 250);
-        assert_eq!(rate_bps(&TIERS, 4, 21), 250);
-        // never more than the 4-creature rate
-        assert_eq!(rate_bps(&TIERS, 9, 21), 250);
-    }
-
-    #[test]
-    fn demo_numbers_match() {
-        // 2 creatures worth 1.1 SOL earn 1% = 0.011 SOL a day
-        assert_eq!(one_day(1_100_000_000, 100), 11_000_000);
-        // 3 worth 6 SOL earn 1.5% = 0.09 SOL
-        assert_eq!(one_day(6 * SOL, 150), 90_000_000);
-        // 4 worth 14.1 SOL earn 2.5% = 0.3525 SOL
-        assert_eq!(one_day(14_100_000_000, 250), 352_500_000);
-    }
-
-    #[test]
-    fn accrual_is_linear_and_never_stops() {
-        let v = 1_000 * SOL;
-        assert_eq!(accrue(0, v, 100, 0), 0);
-        assert_eq!(accrue(0, v, 100, 43_200), 5 * SOL); // half a day
-        assert_eq!(accrue(0, v, 100, 86_400), 10 * SOL); // one day
-        assert_eq!(accrue(0, v, 100, 10 * 86_400), 100 * SOL); // ten days away: ten days of earnings
-        assert_eq!(accrue(4 * SOL, v, 100, 43_200), 9 * SOL);
-        assert_eq!(accrue(95 * SOL, v, 100, 86_400), 105 * SOL);
-        // 2.5% a day on 14.1 SOL for 30 days
-        assert_eq!(accrue(0, 14_100_000_000, 250, 30 * 86_400), 30 * 352_500_000);
-    }
-
-    #[test]
-    fn accrual_never_reduces_pending() {
-        assert_eq!(accrue(10 * SOL, 100 * SOL, 50, 86_400), 10 * SOL + SOL / 2);
-        assert_eq!(accrue(7, 0, 250, 86_400), 7);
-        assert_eq!(accrue(7, 100, 0, 86_400), 7);
-        assert_eq!(accrue(7, 100, 250, -5), 7);
-    }
 
     #[test]
     fn a_rate_change_only_affects_the_time_after_it() {
@@ -1425,16 +1312,18 @@ mod tests {
         let mark = index_now(0, 100, 5 * 86_400);
         assert_eq!(earn(0, v, after - mark), 250 * SOL);
         // the index matches the plain rate-times-time maths when nothing changes
-        assert_eq!(earn(7, v, index_now(0, 250, 86_400)), accrue(7, v, 250, 86_400));
+        // one day at 2.5% on 1,000 SOL is 25 SOL
+        assert_eq!(earn(7, v, index_now(0, 250, 86_400)), 7 + 25 * SOL);
         assert_eq!(index_now(5, 250, -10), 5);
         assert_eq!(earn(u64::MAX, u64::MAX, u64::MAX), u64::MAX);
     }
 
     #[test]
-    fn accrual_does_not_overflow_on_huge_values() {
+    fn earnings_do_not_overflow_on_huge_values() {
         // Absurd inputs must not panic; the result just stops at the largest number.
-        assert_eq!(accrue(0, u64::MAX, 250, i64::MAX), u64::MAX);
-        assert_eq!(accrue(u64::MAX, u64::MAX / 2, 250, 86_400), u64::MAX);
+        assert_eq!(index_now(u64::MAX, 250, i64::MAX), u64::MAX);
+        assert_eq!(earn(0, u64::MAX, u64::MAX), u64::MAX);
+        assert_eq!(earn(u64::MAX, u64::MAX / 2, 250 * 86_400), u64::MAX);
     }
 
     #[test]

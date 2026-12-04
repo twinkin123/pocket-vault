@@ -32,7 +32,7 @@ ok('data open_referrals', hex(chain.ix.openReferrals(owner, L['sample.session_ke
 ok('referral share matches the program rule', chain.referralCut(100e9, rc) === 7e9 && chain.referralCut(65e9, rc) === 3.25e9 && chain.referralCut(99_999_999, rc) === 0 && chain.referralCut(2000e9, rc) === 300e9);
 ok('a left-out optional account is the program address', (() => { const k = chain.ix.buy(owner, 0).keys; return k[k.length - 1].pubkey.toBase58() === L.program_id && k[k.length - 2].pubkey.toBase58() === L.program_id && k[k.length - 3].pubkey.equals(chain.pdas.ref(owner)); })());
 const cr = chain.decode.creature(bytes(L['sample.Creature']));
-ok('decode Creature', cr.owner.toBase58() === L['sample.key'] && cr.species === 12 && cr.basePrice === 3_000_000_000 && cr.value === 6_000_000_000 && cr.active === true && cr.carry === 77 && cr.bump === 248 && cr.lots.length === 2 && cr.lots[0].amount === 3_000_000_000 && cr.lots[0].pending === 11 && cr.lots[0].snap === 500 && cr.lots[0].start === 1_799_000_000 && cr.lots[1].pending === 22 && cr.lots[1].start === 1_799_500_000, JSON.stringify(cr));
+ok('decode Creature', cr.owner.toBase58() === L['sample.key'] && cr.species === 12 && cr.basePrice === 3_000_000_000 && cr.value === 6_000_000_000 && cr.active === true && cr.carry === 77 && cr.bump === 248 && cr.lots.length === 2 && cr.lots[0].amount === 3_000_000_000 && cr.lots[0].pending === 11 && cr.lots[0].snap === 500 && cr.lots[0].readyAt === 1_799_000_000 && cr.lots[1].pending === 22 && cr.lots[1].readyAt === 1_799_500_000, JSON.stringify(cr));
 let threw = false; try { chain.decode.player(bytes(L['sample.Config'])); } catch (e) { threw = true; } ok('decode rejects the wrong account type', threw);
 
 // 3. every instruction's account list matches the Rust struct: order, signer, writable, address
@@ -73,7 +73,6 @@ const cases = {
   // signed by the owner's own wallet: authority defaults to the owner
   FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
-  MigrateConfig: [chain.ix.migrateConfig(admin), { admin }],
   SetFeeWallet: [chain.ix.setFeeWallet(admin, inviter), { admin }],
   PayPromoter: [chain.ix.payPromoter(admin, owner, 5), { admin, promoter: owner }],
 };
@@ -98,13 +97,12 @@ ok('with no fee wallet set, withdraw leaves the fee wallet out', (() => { const 
 ok('collect and reinvest pass the creatures as extra writable accounts', (() => { const k = chain.ix.collect(owner, [3, 7]).keys, r = chain.ix.reinvest(owner, [3], device).keys; return k.length === 7 && k[5].pubkey.equals(chain.pdas.creature(owner, 3)) && k[6].isWritable && r[r.length - 1].pubkey.equals(chain.pdas.creature(owner, 3)) && r[0].pubkey.equals(device) && r[0].isSigner; })());
 
 ok('decode Config: rate index and totals', c.rateIndex.join() === '1000,2000,3000,5000' && c.indexAt === 1_800_000_000 && c.totalPaid === 123_456_789 && c.players === 42, JSON.stringify(c));
-ok('a Config from before the upgrade still decodes', (() => { const old = chain.decode.config(Buffer.from(L['sample.Config'], 'hex').subarray(0, 81)); return old.tiersBps.join() === '50,100,150,250' && old.rateIndex === null && old.players === null; })());
 ok('pendingNow matches the program: 10 days at 0.5%, then a change only affects the time after it', (() => {
   const B = 2 ** 40, cfg = { tiersBps: [50, 100, 150, 250], rateIndex: [B, B, B, B], indexAt: 1000 };
-  const pl = { activeCount: 1, activeValue: 10e9, acc: 0, indexMark: B }, cre = [{ carry: 3, lots: [{ amount: 4e9, pending: 4, snap: 0, start: 0 }, { amount: 6e9, pending: 0, snap: 0, start: 0 }] }];
+  const pl = { activeCount: 1, activeValue: 10e9, acc: 0, indexMark: B }, cre = [{ carry: 3, lots: [{ amount: 4e9, pending: 4, snap: 0, readyAt: 0 }, { amount: 6e9, pending: 0, snap: 0, readyAt: 0 }] }];
   const tenDays = chain.pendingNow(cfg, pl, cre, 1000 + 10 * 86400);
   const cfg2 = { tiersBps: [100, 150, 200, 250], rateIndex: [B + 50 * 10 * 86400, B, B, B], indexAt: 1000 + 10 * 86400 };
-  return tenDays === 7 + 0.5e9 && chain.pendingNow(cfg2, pl, cre, 1000 + 20 * 86400) === 7 + 0.5e9 + 1e9 && chain.pendingNow({ ...cfg, rateIndex: null }, pl, cre, 5e9) === 7
+  return tenDays === 7 + 0.5e9 && chain.pendingNow(cfg2, pl, cre, 1000 + 20 * 86400) === 7 + 0.5e9 + 1e9
     && chain.pendingNow(cfg, { ...pl, activeValue: 0 }, cre, 5e9) === 7 // nothing staked earns nothing
     && chain.pendingNow(cfg, { ...pl, activeCount: 0 }, cre, 1000 + 10 * 86400) === 7 + 0.5e9; // staked but nothing counting: base rate
 })());
