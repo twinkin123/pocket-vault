@@ -203,6 +203,44 @@ invariants('at the end', [0, 1, 2, 3, 6]);
   ok('a stranger cannot claim it for themselves', (() => { const i = ix.claimReferral(I); i.keys[0].pubkey = stranger.publicKey; return send([ix.addValue(F, 6, SOL, F, I), i], [friend]) !== null; })());
 }
 
+// ---- a rate change only affects the time after it
+{
+  const saver = web3.Keypair.generate(), S = saver.publicKey, P = chain.pdas, A = admin.publicKey;
+  svm.airdrop(S.toBase58(), BigInt(100 * SOL));
+  const pl = () => chain.decode.player(data(P.player(S)));
+  const OLD = { tiersBps: config().tiersBps, holdSecs: config().holdSecs, sellFeeBps: config().sellFeeBps, moveFeeBps: config().moveFeeBps };
+  const playersBefore = config().players, paidBefore = config().totalPaid;
+  ok('the rewards pool is topped up for this test', send([ix.fundRewards(A, 60 * SOL)], [admin]) === null);
+  ok('a new player buys a 1 SOL creature and adds 9 SOL (1 active: 0.5% a day)', send([ix.register(S), ix.deposit(S, 20 * SOL), ix.buy(S, 6), ix.addValue(S, 6, 9 * SOL)], [saver]) === null && pl().activeValue === 10 * SOL);
+  ok('  the player count went up by one', config().players === playersBefore + 1);
+  warp(10 * DAY);
+  ok('admin doubles the rate for 1 active after 10 days', send([ix.setParams(A, { ...OLD, tiersBps: [100, 100, 150, 250] })], [admin]) === null && config().tiersBps[0] === 100);
+  ok('  the client estimate is 10 days at the OLD rate, not the new one', chain.pendingNow(config(), pl(), Number(svm.getClock().unixTimestamp)) === 0.5 * SOL, String(chain.pendingNow(config(), pl(), Number(svm.getClock().unixTimestamp))));
+  warp(10 * DAY);
+  let b = lamports(S);
+  ok('collect after 10 more days pays 10 days at 0.5% + 10 days at 1% = 1.5 SOL', send([ix.collect(S)], [stranger]) === null && lamports(S) - b === 1.5 * SOL, String(lamports(S) - b));
+  warp(10 * DAY);
+  ok('admin cuts the rate back', send([ix.setParams(A, OLD)], [admin]) === null && config().tiersBps[0] === 50);
+  warp(10 * DAY);
+  b = lamports(S);
+  ok('a rate cut does not take away what was already earned: 10 days at 1% + 10 days at 0.5% = 1.5 SOL', send([ix.collect(S)], [stranger]) === null && lamports(S) - b === 1.5 * SOL, String(lamports(S) - b));
+  ok('two changes with no action in between are both honoured', (() => {
+    warp(5 * DAY); if (send([ix.setParams(A, { ...OLD, tiersBps: [200, 200, 200, 250] })], [admin]) !== null) return false;
+    warp(5 * DAY); if (send([ix.setParams(A, OLD)], [admin]) !== null) return false;
+    warp(5 * DAY); b = lamports(S);
+    return send([ix.collect(S)], [stranger]) === null && lamports(S) - b === (0.25 + 1 + 0.25) * SOL;
+  })(), String(lamports(S) - b));
+  ok('resting stops earning, and waking up starts from that moment', (() => {
+    if (send([ix.setActive(S, 6, false)], [saver]) !== null) return false;
+    warp(20 * DAY); if (send([ix.setActive(S, 6, true)], [saver]) !== null) return false;
+    warp(2 * DAY); b = lamports(S);
+    return send([ix.collect(S)], [stranger]) === null && lamports(S) - b === 0.1 * SOL;
+  })(), String(lamports(S) - b));
+  ok('the running total of payouts went up by exactly what was collected', config().totalPaid - paidBefore === (1.5 + 1.5 + 1.5 + 0.1) * SOL, String(config().totalPaid - paidBefore));
+  ok('reinvesting counts as a payout too', (() => { warp(DAY); const t = config().totalPaid; return send([ix.reinvest(S, 6)], [saver]) === null && config().totalPaid - t === 0.05 * SOL; })());
+  ok('the stats read from the settings account match', (() => { const c = config(); return c.players >= 1 && c.totalPaid > 0 && c.totalPrincipal === lamports(P.vault()) - c.rentMin; })());
+}
+
 // ---- fee wallet: the admin can have the 5% fees sent straight to a wallet
 {
   const seller = web3.Keypair.generate(), S = seller.publicKey, FW = web3.Keypair.generate().publicKey, other = web3.Keypair.generate().publicKey, P = chain.pdas, T = P.treasury();

@@ -1,0 +1,3 @@
+# Netlify: the website is the game folder. Nothing needs building.
+[build]
+  publish = "game"

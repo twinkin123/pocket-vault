@@ -12,6 +12,7 @@ const programKeypair = web3.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.
 const newBytes = fs.readFileSync(new URL('../build/pocket_vault.so', import.meta.url));
 // PV_OLD=<file> deploys an older build first, to rehearse upgrading a live program to the current one.
 const bytes = process.env.PV_OLD ? fs.readFileSync(process.env.PV_OLD) : newBytes;
+{ const k = svm.getClock(); k.unixTimestamp = 1_800_000_000n; svm.setClock(k); } // a realistic date, like a real network
 let sent = 0;
 const net = {
   pause: async () => { svm.warpToSlot(svm.getClock().slot + 2n); },
@@ -33,8 +34,18 @@ let good = cfg.admin.equals(payer.publicKey) && cfg.tiersBps[3] === 250;
 // a player buys a creature, then the program is upgraded underneath them
 const P = payer.publicKey, warp = secs => { const k = svm.getClock(); k.unixTimestamp += BigInt(secs); k.slot += BigInt(Math.ceil(secs / 0.4)); svm.setClock(k); };
 await net.send([chain.ix.addSpecies(P, 0, 100_000_000), chain.ix.fundRewards(P, 1_000_000_000)], [payer]);
-await net.send([chain.ix.register(P), chain.ix.deposit(P, 100_000_000), chain.ix.buy(P, 0)], [payer]);
+// When rehearsing an upgrade from the build that is live on devnet (PV_OLD), talk to the old program the old way:
+// its `register` did not take the settings account.
+const legacy = !!process.env.PV_OLD, registerIx = chain.ix.register(P);
+if (legacy) registerIx.keys.splice(1, 1);
+await net.send([registerIx, chain.ix.deposit(P, 100_000_000), chain.ix.buy(P, 0)], [payer]);
 await upgrade(net, { payer, programId: out.programId, bufferKeypair: web3.Keypair.generate(), bytes: newBytes, log: m => console.log('  ' + m) });
+// an older deployment needs its settings account widened once; on a current one this does nothing
+await net.send([chain.ix.migrateConfig(P)], [payer]);
+await net.send([chain.ix.migrateConfig(P)], [payer]); // safe to repeat
+const cfg2 = chain.decode.config(svm.getAccount(chain.pdas.config().toBase58()).data);
+good = good && cfg2.rateIndex && cfg2.rateIndex.every(x => x >= 2 ** 40) && cfg2.tiersBps[3] === 250 && cfg2.admin.equals(P);
+console.log('settings after the upgrade: rate index', cfg2.rateIndex ? 'present' : 'MISSING', '| admin kept:', cfg2.admin.equals(P));
 warp(3 * 86400);
 const before = svm.getBalance(P.toBase58());
 await net.send([chain.ix.collect(P)], [payer]);

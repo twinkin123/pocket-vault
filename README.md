@@ -262,6 +262,29 @@ node scripts/setup.mjs --program <PROGRAM_ID> --dry     # shows the plan, sends 
 node scripts/setup.mjs --program <PROGRAM_ID> --key ~/.config/solana/id.json --fund 1
 ```
 
+### Changing the daily rates
+
+Rates can be changed with `set_params`. A change only affects the time after
+it: the program keeps a running rate index, so everything a player earned
+before the change stays earned at the old rate, whether or not they have
+collected it. Raising rates does not overpay for the past and cutting them
+does not take anything away.
+
+### After upgrading an older deployment
+
+A program that was set up before the rate index existed (the first devnet
+build) needs one extra step after the upgrade. `scripts/setup.mjs` does it
+when it is needed, and it is safe to run again:
+
+```
+node scripts/deploy.mjs --key <admin key file> --upgrade
+node scripts/setup.mjs --program <PROGRAM_ID> --key <admin key file>
+```
+
+The stats bar (value locked, payouts, players) reads running totals the
+program keeps in its settings account, so it works on any network address.
+On an upgraded deployment the payout and player totals count from the upgrade.
+
 ### Fee wallet
 
 By default the 5% sell and move fees collect in the contract's treasury. To

@@ -42,6 +42,12 @@ pub const MAX_FEE_BPS: u16 = 1_000; // 10%
 pub const MAX_REF_BPS: u16 = 1_500; // a referral share can never be more than 15% of a stake
 pub const MAX_HOLD_SECS: i64 = 365 * 86_400;
 pub const TEAM_SIZE: usize = 4;
+/// Where the rate index starts. It is far above any clock time, so a mark
+/// below it can only be a time stamp left by the program version that came
+/// before the index (see `Player::accrue`).
+pub const INDEX_BASE: u64 = 1 << 40;
+/// Clock times before this (September 2020) are not real time stamps.
+pub const OLDEST_STAMP: u64 = 1_600_000_000;
 /// A device permission can last at most this long before the wallet must approve again.
 pub const MAX_SESSION_SECS: i64 = 7 * 86_400;
 
@@ -82,6 +88,24 @@ pub mod math {
         // inside u128 for any input.
         let secs = (elapsed as u128).min(100 * 365 * DAY);
         let earned = active_value as u128 * rate as u128 * secs / (BPS * DAY);
+        (pending as u128 + earned).min(u64::MAX as u128) as u64
+    }
+
+    /// The rate index: daily rate (in basis points) added up over time, in
+    /// basis-point-seconds. It only ever grows. Earnings between two moments
+    /// are `value * (index now - index then)`, so a rate change affects only
+    /// the time after it, never the time before.
+    pub fn index_now(base: u64, rate: u16, since_secs: i64) -> u64 {
+        let secs = since_secs.max(0) as u128;
+        (base as u128 + rate as u128 * secs).min(u64::MAX as u128) as u64
+    }
+
+    /// New pending amount after the rate index has moved by `index_delta`.
+    pub fn earn(pending: u64, active_value: u64, index_delta: u64) -> u64 {
+        if index_delta == 0 || active_value == 0 {
+            return pending;
+        }
+        let earned = active_value as u128 * index_delta as u128 / (BPS * DAY);
         (pending as u128 + earned).min(u64::MAX as u128) as u64
     }
 
@@ -134,11 +158,54 @@ pub mod pocket_vault {
         c.sell_fee_bps = sell_fee_bps;
         c.move_fee_bps = move_fee_bps;
         c.total_principal = 0;
+        c.rate_index = [INDEX_BASE; 4];
+        c.index_at = Clock::get()?.unix_timestamp;
+        c.total_paid = 0;
+        c.players = 0;
         c.paused = false;
         c.vault_bump = ctx.bumps.vault;
         c.rewards_bump = ctx.bumps.rewards;
         c.treasury_bump = ctx.bumps.treasury;
         c.bump = ctx.bumps.config;
+        Ok(())
+    }
+
+    /// Admin, once, after upgrading a program that was set up before the
+    /// rate index existed: makes room for the new settings and starts the
+    /// index from now. Does nothing if it has already been done.
+    pub fn migrate_config(ctx: Context<MigrateConfig>) -> Result<()> {
+        let info = ctx.accounts.config.to_account_info();
+        let new_len = 8 + Config::INIT_SPACE;
+        let old_len = info.data_len();
+        {
+            let data = info.try_borrow_data()?;
+            require!(old_len >= 40 && data[..8] == *Config::DISCRIMINATOR, VaultError::NotAdmin);
+            require!(data[8..40] == ctx.accounts.admin.key().to_bytes(), VaultError::NotAdmin);
+        }
+        if old_len >= new_len {
+            return Ok(());
+        }
+        let need = Rent::get()?.minimum_balance(new_len).saturating_sub(info.lamports());
+        if need > 0 {
+            system_program::transfer(
+                CpiContext::new(
+                    ctx.accounts.system_program.key(),
+                    Transfer { from: ctx.accounts.admin.to_account_info(), to: info.clone() },
+                ),
+                need,
+            )?;
+        }
+        info.resize(new_len)?;
+        // The new space is all zeros: nothing paid, no players counted. The
+        // index starts at its base, from now.
+        let now = Clock::get()?.unix_timestamp;
+        let mut data = info.try_borrow_mut_data()?;
+        for i in 0..4 {
+            let at = old_len + i * 8;
+            data[at..at + 8].copy_from_slice(&INDEX_BASE.to_le_bytes());
+        }
+        let at = old_len + 4 * 8;
+        data[at..at + 8].copy_from_slice(&now.to_le_bytes());
         Ok(())
     }
 
@@ -152,6 +219,9 @@ pub mod pocket_vault {
     ) -> Result<()> {
         check_params(&tiers_bps, hold_secs, sell_fee_bps, move_fee_bps)?;
         let c = &mut ctx.accounts.config;
+        // Close the books at the old rates first: everything earned up to now
+        // stays earned at the rate that applied when it was earned.
+        c.settle_index(Clock::get()?.unix_timestamp);
         c.tiers_bps = tiers_bps;
         c.hold_secs = hold_secs;
         c.sell_fee_bps = sell_fee_bps;
@@ -194,12 +264,14 @@ pub mod pocket_vault {
         p.active_count = 0;
         p.active_value = 0;
         p.pending = 0;
-        p.last_accrual = Clock::get()?.unix_timestamp;
+        p.index_mark = 0;
         p.total_earned = 0;
         p.balance = 0;
         p.session_key = Pubkey::default();
         p.session_expires = 0;
         p.bump = ctx.bumps.player;
+        let cfg = &mut ctx.accounts.config;
+        cfg.players = cfg.players.saturating_add(1);
         Ok(())
     }
 
@@ -331,6 +403,7 @@ pub mod pocket_vault {
             player.active_count += 1;
             player.active_value = add(player.active_value, price)?;
         }
+        player.mark(cfg, now);
         cfg.total_principal = add(cfg.total_principal, price)?;
         Ok(())
     }
@@ -382,6 +455,7 @@ pub mod pocket_vault {
             player.active_value = sub(player.active_value, c.value)?;
         }
         c.active = active;
+        player.mark(cfg, now);
         Ok(())
     }
 
@@ -391,7 +465,7 @@ pub mod pocket_vault {
     /// SOL goes to the player's own wallet and nowhere else.
     pub fn collect(ctx: Context<Collect>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        let cfg = &ctx.accounts.config;
+        let cfg = &mut ctx.accounts.config;
         let player = &mut ctx.accounts.player;
         player.accrue(cfg, now);
         let pay = player.pending.min(spendable(&ctx.accounts.rewards, cfg.rent_min));
@@ -405,6 +479,7 @@ pub mod pocket_vault {
             )?;
         player.pending -= pay;
         player.total_earned = add(player.total_earned, pay)?;
+        cfg.total_paid = cfg.total_paid.saturating_add(pay);
         Ok(())
     }
 
@@ -429,6 +504,7 @@ pub mod pocket_vault {
             )?;
         player.pending -= amt;
         player.total_earned = add(player.total_earned, amt)?;
+        cfg.total_paid = cfg.total_paid.saturating_add(amt);
         c.value = add(c.value, amt)?;
         player.active_value = add(player.active_value, amt)?;
         cfg.total_principal = add(cfg.total_principal, amt)?;
@@ -495,14 +571,8 @@ pub mod pocket_vault {
             player.active_count = player.active_count.saturating_sub(1);
             player.active_value = sub(player.active_value, value)?;
         }
+        player.mark(cfg, now);
         player.kinds_owned = player.kinds_owned.saturating_sub(1);
-        // Selling can close a team spot. The player must rest a creature first
-        // if the team would no longer fit.
-        require!(
-            player.active_count <= math::max_spots(player.kinds_owned),
-            VaultError::RestOneFirst
-        );
-
         let fee = math::fee(value, cfg.sell_fee_bps);
         send_out(
                 &ctx.accounts.system_program,
@@ -735,6 +805,35 @@ pub struct Config {
     pub rewards_bump: u8,
     pub treasury_bump: u8,
     pub bump: u8,
+    /// The rate index for a team of 1, 2, 3 and 4, as of `index_at`. See
+    /// `math::index_now`. Brought up to date whenever the rates change.
+    pub rate_index: [u64; 4],
+    pub index_at: i64,
+    /// Everything ever collected or reinvested by all players, in lamports.
+    pub total_paid: u64,
+    /// How many players have registered.
+    pub players: u64,
+}
+
+impl Config {
+    /// The rate index for a team of `active` right now.
+    pub fn index_for(&self, active: u8, now: i64) -> u64 {
+        let n = active.min(TEAM_SIZE as u8);
+        if n == 0 {
+            return 0;
+        }
+        let i = (n - 1) as usize;
+        math::index_now(self.rate_index[i], self.tiers_bps[i], now.saturating_sub(self.index_at))
+    }
+
+    /// Bring the stored index up to `now` at the current rates. Called before
+    /// the rates change.
+    pub fn settle_index(&mut self, now: i64) {
+        for n in 1..=TEAM_SIZE as u8 {
+            self.rate_index[(n - 1) as usize] = self.index_for(n, now);
+        }
+        self.index_at = now;
+    }
 }
 
 #[account]
@@ -756,7 +855,9 @@ pub struct Player {
     pub active_value: u64,
     /// Earned and not yet collected or reinvested.
     pub pending: u64,
-    pub last_accrual: i64,
+    /// The rate index for this player's team size when `pending` was last
+    /// brought up to date.
+    pub index_mark: u64,
     pub total_earned: u64,
     /// SOL the player has put in to buy with. Held on this account.
     pub balance: u64,
@@ -821,10 +922,26 @@ impl Player {
 
     /// Bring `pending` up to date. Call before anything that changes the team.
     pub fn accrue(&mut self, cfg: &Config, now: i64) {
-        let rate = math::rate_bps(&cfg.tiers_bps, self.active_count, self.kinds_owned);
-        let elapsed = now.saturating_sub(self.last_accrual);
-        self.pending = math::accrue(self.pending, self.active_value, rate, elapsed);
-        self.last_accrual = now;
+        let index = cfg.index_for(self.active_count, now);
+        let delta = if self.index_mark >= INDEX_BASE {
+            index.saturating_sub(self.index_mark)
+        } else if self.active_count > 0 && self.index_mark >= OLDEST_STAMP {
+            // An account last touched by the program version before the index:
+            // the mark is the time it was last brought up to date. Settle it
+            // once the old way, rate times time. From here on it uses the index.
+            let n = self.active_count.min(TEAM_SIZE as u8);
+            math::index_now(0, cfg.tiers_bps[(n - 1) as usize], now.saturating_sub(self.index_mark as i64))
+        } else {
+            0 // nothing was active, so nothing was earning
+        };
+        self.pending = math::earn(self.pending, self.active_value, delta);
+        self.index_mark = index;
+    }
+
+    /// Start counting from now for the current team size. Call after anything
+    /// that changes how many creatures are active.
+    pub fn mark(&mut self, cfg: &Config, now: i64) {
+        self.index_mark = cfg.index_for(self.active_count, now);
     }
 }
 
@@ -891,6 +1008,8 @@ pub struct UpdateSpecies<'info> {
 pub struct Register<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
     #[account(init, payer = owner, space = 8 + Player::INIT_SPACE, seeds = [b"player", owner.key().as_ref()], bump)]
     pub player: Account<'info, Player>,
     pub system_program: Program<'info, System>,
@@ -936,6 +1055,18 @@ pub struct SetReferral<'info> {
     pub config: Account<'info, Config>,
     #[account(init_if_needed, payer = admin, space = 8 + RefConfig::INIT_SPACE, seeds = [b"refcfg"], bump)]
     pub ref_config: Account<'info, RefConfig>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct MigrateConfig<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    /// CHECK: the address is checked by the seeds; the owner, the account kind
+    /// and the admin stored in it are checked by hand, because an account from
+    /// before the upgrade is too short to load the normal way.
+    #[account(mut, seeds = [b"config"], bump, owner = crate::ID)]
+    pub config: UncheckedAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1045,7 +1176,7 @@ pub struct OwnCreature<'info> {
 pub struct Collect<'info> {
     #[account(mut)]
     pub owner: SystemAccount<'info>,
-    #[account(seeds = [b"config"], bump = config.bump)]
+    #[account(mut, seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
@@ -1272,6 +1403,23 @@ mod tests {
         assert_eq!(accrue(7, 0, 250, 86_400), 7);
         assert_eq!(accrue(7, 100, 0, 86_400), 7);
         assert_eq!(accrue(7, 100, 250, -5), 7);
+    }
+
+    #[test]
+    fn a_rate_change_only_affects_the_time_after_it() {
+        // 10 days at 1% then 10 days at 2% on 1,000 SOL: 100 + 200, not 400 and not 200.
+        let v = 1_000 * SOL;
+        let before = index_now(0, 100, 10 * 86_400);
+        let after = index_now(before, 200, 10 * 86_400);
+        assert_eq!(earn(0, v, before), 100 * SOL);
+        assert_eq!(earn(0, v, after), 300 * SOL);
+        // a player who was marked half way through the first stretch
+        let mark = index_now(0, 100, 5 * 86_400);
+        assert_eq!(earn(0, v, after - mark), 250 * SOL);
+        // the index matches the plain rate-times-time maths when nothing changes
+        assert_eq!(earn(7, v, index_now(0, 250, 86_400)), accrue(7, v, 250, 86_400));
+        assert_eq!(index_now(5, 250, -10), 5);
+        assert_eq!(earn(u64::MAX, u64::MAX, u64::MAX), u64::MAX);
     }
 
     #[test]

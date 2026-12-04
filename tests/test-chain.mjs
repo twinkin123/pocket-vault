@@ -26,7 +26,7 @@ ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 8908
 const s = chain.decode.species(bytes(L['sample.Species']));
 ok('decode Species', s.id === 12 && s.price === 3_000_000_000 && s.onSale === true && s.bump === 250, JSON.stringify(s));
 const p = chain.decode.player(bytes(L['sample.Player']));
-ok('decode Player', p.owner.toBase58() === L['sample.key'] && p.kindsOwned === 8 && p.activeCount === 4 && p.activeValue === 14_100_000_000 && p.pending === 352_500_000 && p.lastAccrual === 1_800_000_000 && p.totalEarned === 99 && p.balance === 2_500_000_000 && p.sessionKey.toBase58() === L['sample.session_key'] && p.sessionExpires === 1_800_604_800 && p.bump === 249, JSON.stringify(p));
+ok('decode Player', p.owner.toBase58() === L['sample.key'] && p.kindsOwned === 8 && p.activeCount === 4 && p.activeValue === 14_100_000_000 && p.pending === 352_500_000 && p.indexMark === 1_800_000_000 && p.totalEarned === 99 && p.balance === 2_500_000_000 && p.sessionKey.toBase58() === L['sample.session_key'] && p.sessionExpires === 1_800_604_800 && p.bump === 249, JSON.stringify(p));
 const rc = chain.decode.refConfig(bytes(L['sample.RefConfig'])), ri = chain.decode.refInfo(bytes(L['sample.RefInfo']));
 ok('decode RefConfig', rc.minStake === 100_000_000 && rc.bounds.join() === '65000000000,130000000000,650000000000,1300000000000' && rc.bps.join() === '500,700,800,1000,1500' && rc.bump === 247);
 ok('decode RefInfo', ri.owner.toBase58() === L['sample.key'] && ri.referrer.toBase58() === L['sample.session_key'] && ri.pending === 50_000_000 && ri.total === 750_000_000 && ri.friends === 3 && ri.bump === 246 && ri.hasReferrer);
@@ -80,6 +80,7 @@ const cases = {
   Sell: [chain.ix.sell(owner, sp, inviter), { fee_wallet: inviter, owner, creature: chain.pdas.creature(owner, sp) }],
   FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
+  MigrateConfig: [chain.ix.migrateConfig(admin), { admin }],
   SetFeeWallet: [chain.ix.setFeeWallet(admin, inviter), { admin }],
   PayPromoter: [chain.ix.payPromoter(admin, owner, 5), { admin, promoter: owner }],
 };
@@ -101,6 +102,18 @@ ok('all ' + Object.keys(structs).length + ' Rust account structs are covered', O
 ok('data set_fee_wallet', hex(chain.ix.setFeeWallet(admin, L['sample.session_key']).data) === L['data.set_fee_wallet']);
 ok('decode FeeConfig', chain.decode.feeConfig(Buffer.from(L['sample.FeeConfig'], 'hex')).wallet.toBase58() === L['sample.session_key']);
 ok('with no fee wallet set, sell leaves the fee wallet out', (() => { const k = chain.ix.sell(owner, 0, null).keys; return k[k.length - 2].pubkey.toBase58() === L.program_id && k[k.length - 3].pubkey.equals(chain.pdas.feeConfig()); })());
+
+ok('decode Config: rate index and totals', c.rateIndex.join() === '1000,2000,3000,5000' && c.indexAt === 1_800_000_000 && c.totalPaid === 123_456_789 && c.players === 42, JSON.stringify(c));
+ok('a Config from before the upgrade still decodes', (() => { const old = chain.decode.config(Buffer.from(L['sample.Config'], 'hex').subarray(0, 81)); return old.tiersBps.join() === '50,100,150,250' && old.rateIndex === null && old.players === null; })());
+ok('pendingNow matches the program: 10 days at 0.5% then nothing lost on a change', (() => {
+  const B = 2 ** 40, cfg = { tiersBps: [50, 100, 150, 250], rateIndex: [B, B, B, B], indexAt: 1000 };
+  const pl = { activeCount: 1, activeValue: 10e9, pending: 7, indexMark: B };
+  const tenDays = chain.pendingNow(cfg, pl, 1000 + 10 * 86400);
+  const cfg2 = { tiersBps: [100, 150, 200, 250], rateIndex: [B + 50 * 10 * 86400, B, B, B], indexAt: 1000 + 10 * 86400 };
+  return tenDays === 7 + 0.5e9 && chain.pendingNow(cfg2, pl, 1000 + 20 * 86400) === 7 + 0.5e9 + 1e9 && chain.pendingNow({ ...cfg, rateIndex: null }, pl, 5e9) === 7
+    && chain.pendingNow(cfg2, { ...pl, indexMark: 1_800_000_000 }, 1_800_000_000 + 86400) === 7 + 0.1e9 // an account from before the upgrade: rate times time, once
+    && chain.pendingNow(cfg2, { ...pl, indexMark: 0 }, 5e9) === 7;
+})());
 
 // 4. a whole transaction builds and serializes
 const tx = new web3.Transaction({ feePayer: owner, blockhash: web3.Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1 });

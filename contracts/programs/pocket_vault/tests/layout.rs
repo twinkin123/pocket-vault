@@ -37,6 +37,7 @@ fn dump_layout() {
     disc!("ix.withdraw_fees", ix::WithdrawFees);
     disc!("ix.pay_promoter", ix::PayPromoter);
     disc!("ix.set_fee_wallet", ix::SetFeeWallet);
+    disc!("ix.migrate_config", ix::MigrateConfig);
     disc!("acct.Config", Config);
     disc!("acct.Species", Species);
     disc!("acct.Player", Player);
@@ -61,14 +62,14 @@ fn dump_layout() {
 
     let k = Pubkey::new_from_array([7u8; 32]);
     let mut b = vec![];
-    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], hold_secs: 2_592_000, sell_fee_bps: 500, move_fee_bps: 400, total_principal: 14_100_000_000, paused: true, vault_bump: 254, rewards_bump: 253, treasury_bump: 252, bump: 251 }
+    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], hold_secs: 2_592_000, sell_fee_bps: 500, move_fee_bps: 400, total_principal: 14_100_000_000, paused: true, vault_bump: 254, rewards_bump: 253, treasury_bump: 252, bump: 251, rate_index: [1_000, 2_000, 3_000, 5_000], index_at: 1_800_000_000, total_paid: 123_456_789, players: 42 }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Config\":\"{}\"", hex(&b)));
     let mut b = vec![];
     Species { id: 12, price: 3_000_000_000, on_sale: true, bump: 250 }.try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Species\":\"{}\"", hex(&b)));
     let mut b = vec![];
-    Player { owner: k, kinds_owned: 8, active_count: 4, active_value: 14_100_000_000, pending: 352_500_000, last_accrual: 1_800_000_000, total_earned: 99, balance: 2_500_000_000, session_key: Pubkey::new_from_array([9u8; 32]), session_expires: 1_800_604_800, bump: 249 }
+    Player { owner: k, kinds_owned: 8, active_count: 4, active_value: 14_100_000_000, pending: 352_500_000, index_mark: 1_800_000_000, total_earned: 99, balance: 2_500_000_000, session_key: Pubkey::new_from_array([9u8; 32]), session_expires: 1_800_604_800, bump: 249 }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Player\":\"{}\"", hex(&b)));
     let mut b = vec![];
