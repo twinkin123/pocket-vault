@@ -182,6 +182,21 @@ box-shadow:0 0 0 6px #6a4fe0,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.5),0
 @keyframes glow{50%{box-shadow:0 0 0 6px #8a70ff,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.7),0 14px 30px rgba(6,8,30,.55),0 0 54px rgba(255,200,58,.95),inset 0 -10px 16px rgba(120,60,0,.45),inset 0 8px 12px rgba(255,255,255,.6);transform:scale(1.05)}}
 @media(max-width:560px){.corb::after{font-size:46px}}
 @media(max-width:360px){.corb::after{font-size:38px;width:auto;height:auto;margin:0;border:0}}
+
+/* header: chunky outlined panels in a handheld creature-game style (our own design) */
+#top{align-items:center}
+#top .pill{background:linear-gradient(180deg,#fffdf2 0,#ffeeb0 100%);border:3px solid #1b1740;border-radius:18px;box-shadow:0 5px 0 #1b1740,0 12px 20px rgba(10,8,40,.28),inset 0 2px 0 rgba(255,255,255,.9);color:#1b1740}
+#wallet{position:relative;padding:7px 18px 7px 56px;border-radius:18px}
+#wallet::before{content:"V";position:absolute;left:10px;top:50%;width:34px;height:34px;margin-top:-20px;border-radius:50%;display:grid;place-items:center;font:900 17px/1 Rubik,system-ui,sans-serif;color:#9a5a00;text-shadow:0 1px 0 rgba(255,246,200,.9);background:radial-gradient(circle at 34% 28%,#fff8cf 0,#ffd24a 45%,#e39a10 100%);border:3px solid #1b1740;box-shadow:inset 0 -3px 0 rgba(120,60,0,.35)}
+#wallet small{color:#5a4a9a;font-weight:800;font-size:11px;letter-spacing:.7px;text-transform:uppercase}
+#bal{font-weight:900;letter-spacing:.2px;font-variant-numeric:tabular-nums}
+#top #rate{background:linear-gradient(180deg,#e2ffec 0,#a5efc0 100%);color:#0b5c2e;border-radius:16px;padding:9px 14px}
+#top #acct{background:linear-gradient(180deg,#9a80ff 0,#5a3fd0 100%);border-radius:18px;box-shadow:0 5px 0 #1b1740,0 12px 20px rgba(10,8,40,.28),inset 0 2px 0 rgba(255,255,255,.45)}
+#acct i{background:#fff;height:4px;border-radius:3px;box-shadow:0 1px 0 rgba(27,23,64,.5)}
+#top .pill:active{transform:translateY(3px);box-shadow:0 2px 0 #1b1740,0 6px 12px rgba(10,8,40,.25)}
+#wallet,#top #rate{white-space:nowrap;flex:0 0 auto}
+@media(max-width:560px){#top{gap:6px}#wallet{padding:6px 12px 6px 44px}#wallet::before{width:26px;height:26px;margin-top:-16px;font-size:13px;left:9px}#wallet small{font-size:10px}#top #bal{font-size:17px}#top #rate{padding:8px 9px;font-size:12px}#top #acct{width:44px;height:44px}}
+@media(max-width:360px){#top{gap:4px}#wallet{padding:5px 8px 5px 36px}#wallet::before{width:22px;height:22px;margin-top:-14px;font-size:11px;left:7px;border-width:2px}#top #bal{font-size:15px}#top #rate{padding:6px 6px;font-size:11px}#top #acct{width:40px;height:40px}}
 </style>
 </head>
 <body>
