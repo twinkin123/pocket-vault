@@ -113,7 +113,7 @@ const cm=new THREE.MeshStandardMaterial({color:'#fff',roughness:1,emissive:'#fff
 }
 // creatures
 // Creature models: one file per form (a GLB, base64 in a .txt), with its texture and, for some, a glow texture.
-const BASE={},loading={},GLL=new GLTFLoader(),GLOW=new Set(['Bud','Bomb','DragonInferno','PoisonBomb','SnakeNaga','Snake','Snakelet','Werewolf']);
+const BASE={},loading={},GLL=new GLTFLoader(),GLOW=new Set(['Bud','Bomb','DragonInferno','PoisonBomb','SnakeNaga','Snake','Snakelet','Werewolf','DogPup','DogBark','DogBowwow','CactusBoss','CatMeow','CatLightning','CatBolt']); // forms that have a glow texture (mon/<Form>_em.png)
 function loadForm(id,f){const key=id+':'+f;if(BASE[key])return Promise.resolve();if(loading[key])return loading[key];const fm=F(id,f),TL=new THREE.TextureLoader();
 const tex=n=>TL.loadAsync('mon/'+n+'.png').then(t=>{t.colorSpace=THREE.SRGBColorSpace;return t;});
 return loading[key]=Promise.all([fetch('mon/'+fm.file+'.txt').then(r=>{if(!r.ok)throw new Error('Could not load '+fm.file);return r.text();}),tex(fm.file),GLOW.has(fm.file)?tex(fm.file+'_em'):null])
