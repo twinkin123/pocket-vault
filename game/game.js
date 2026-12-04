@@ -15,7 +15,12 @@ const SPECIES=[
 {id:'crab',rar:'Rare',type:'Water',col:'#f0685a',blurb:'Hides in its shell until it is ready to be king.',forms:[['Shell','Shell',.9],['Spike','Spike',1.2],['HermitKing','Hermit King',1.6]]},
 {id:'wolf',rar:'Epic',type:'Forest',col:'#7c8db5',blurb:'A loyal pup that grows up to lead the pack.',forms:[['WolfPup','Wolf Pup',1],['Wolf','Wolf',1.35],['Werewolf','Werewolf',1.75]]},
 {id:'snake',rar:'Epic',type:'Poison',col:'#8fd14f',blurb:'Quiet, patient, and always coiled around your earnings.',forms:[['Snakelet','Snakelet',.9],['Snake','Snake',1.25],['SnakeNaga','Snake Naga',1.75]]},
-{id:'dragon',rar:'Legendary',type:'Fire',col:'#ff7a2f',blurb:'A spark today, an inferno one day.',forms:[['DragonSpark','Dragon Spark',1.05],['DragonFire','Dragon Fire',1.45],['DragonInferno','Dragon Inferno',1.9]]}];
+{id:'dragon',rar:'Legendary',type:'Fire',col:'#ff7a2f',blurb:'A spark today, an inferno one day.',forms:[['DragonSpark','Dragon Spark',1.05],['DragonFire','Dragon Fire',1.45],['DragonInferno','Dragon Inferno',1.9]]},
+// Pack 03. New lines go at the end: a creature's place in this list is its number in the program.
+{id:'dog',rar:'Common',type:'Loyal',col:'#e0a866',blurb:'Happiest when you come back to collect.',forms:[['DogPup','Dog Pup',.95],['DogBark','Dog Bark',1.25],['DogBowwow','Dog Bowwow',1.6]]},
+{id:'mole',rar:'Common',type:'Earth',col:'#b08a6a',blurb:'Digs up a little something every day.',forms:[['Burrow','Burrow',.9],['MoleRat','Mole Rat',1.2],['MoleRatKing','Mole Rat King',1.55]]},
+{id:'cactus',rar:'Common',type:'Desert',col:'#5fc46a',blurb:'Stores sunshine all day and grows a little prickly.',forms:[['Cacti','Cacti',.9],['Cactus','Cactus',1.25],['CactusBoss','Cactus Boss',1.65]]},
+{id:'cat',rar:'Rare',type:'Electric',col:'#ffd84a',blurb:'Full of spark and always first to the coins.',forms:[['CatMeow','Cat Meow',.95],['CatLightning','Cat Lightning',1.25],['CatBolt','Cat Bolt',1.55]]}];
 SPECIES.forEach(s=>{s.name=s.forms[0][1];});
 const SP=Object.fromEntries(SPECIES.map(s=>[s.id,s]));
 const RAR={Common:{col:'#8fe0a0'},Rare:{col:'#8cc4ff'},Epic:{col:'#cfa6ff'},Legendary:{col:'#ffd35a'}};

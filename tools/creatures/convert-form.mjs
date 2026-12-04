@@ -10,13 +10,14 @@ globalThis.FileReader = FR;
 const THREE = await import('three');
 const { FBXLoader } = await import('three/examples/jsm/loaders/FBXLoader.js');
 const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
-const [, , meshFile, outFile, ...clipSpecs] = process.argv; // clipSpecs: name=file
+const [, , meshFile, outFile, ...args] = process.argv; // args: name=file for each clip, and optionally up=y or up=z
+const force = (args.find(a => a.startsWith('up=')) || '').slice(3), clipSpecs = args.filter(a => !a.startsWith('up='));
 const L = new FBXLoader();
 const load = f => { const b = fs.readFileSync(f); return L.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), ''); };
 const base = load(meshFile);
 // These files are Z-up (3ds Max); the web is Y-up. Wrap the model in a turned group so it stands upright.
 base.updateMatrixWorld(true); const rest = new THREE.Box3().setFromObject(base);
-const zUp = !(Math.abs(rest.min.y) < 1 && Math.abs(rest.min.z) > 1); // a Y-up file stands exactly on y = 0; every other file here is Z-up (3ds Max)
+const zUp = force ? force === 'z' : !(Math.abs(rest.min.y) < 1 && Math.abs(rest.min.z) > 1); // a Y-up file stands exactly on y = 0; most files here are Z-up (3ds Max). build.py can force it
 const root = new THREE.Group(); if (zUp) root.rotation.x = -Math.PI / 2; const top = new THREE.Group(); top.add(root); root.add(base);
 const bones = new Set(); base.traverse(o => bones.add(o.name));
 const clips = [];

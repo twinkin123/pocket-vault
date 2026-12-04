@@ -19,7 +19,7 @@ async function send(label, ixs, signers) {
     if (st && st.confirmationStatus !== 'processed') { console.log('ok   ' + label + '  ' + sig.slice(0, 16) + '…'); return sig; } }
   throw new Error(label + ' not confirmed');
 }
-const state = () => calm(() => chain.fetchState(conn, O, 7));
+const state = () => calm(() => chain.fetchState(conn, O, 11));
 const device = chain.keys.make(), D = device.publicKey;
 let s = await state();
 console.log('player ' + O.toBase58() + ' wallet ' + s.balance / 1e9 + ' SOL, registered: ' + !!s.player);

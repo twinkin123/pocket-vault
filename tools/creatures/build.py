@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build the game's creature files from your own copy of Meshtint's Monsters Ultimate Pack 02.
+"""Build the game's creature files from your own copies of Meshtint's Monsters Ultimate Packs 02 and 03.
 
     cd tools/creatures && npm install
-    python3 build.py <path to Monsters_Ultimate_Pack_02_Cute_Series.unitypackage>
+    python3 build.py <Pack 02 .unitypackage> <Pack 03 .unitypackage>
     python3 portraits.py          # optional: redraws game/por/*.png (needs Chrome)
 
 Writes game/mon/<Form>.txt (the model, a GLB in base64), game/mon/<Form>.png (its texture) and, for
@@ -14,11 +14,16 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.normpath(os.path.join(HERE, '..', '..', 'game'))
-PACK = 'Assets/Monsters Ultimate Pack 02 Cute Series'
-# The forms the game uses, in the order of each line in SPECIES (game.js).
-FORMS = ['Bud', 'Bloom', 'Blossom', 'Bomb', 'Snow Bomb', 'Poison Bomb', 'Sun Blossom', 'Sunflower Fairy', 'Sunflora Pixie',
-         'Shell', 'Spike', 'Hermit King', 'Wolf Pup', 'Wolf', 'Werewolf', 'Snakelet', 'Snake', 'Snake Naga',
-         'Dragon Spark', 'Dragon Fire', 'Dragon Inferno']
+# The forms the game uses from each pack, in the order of each line in SPECIES (game.js).
+PACKS = {'Monsters Ultimate Pack 02 Cute Series': [
+             'Bud', 'Bloom', 'Blossom', 'Bomb', 'Snow Bomb', 'Poison Bomb', 'Sun Blossom', 'Sunflower Fairy', 'Sunflora Pixie',
+             'Shell', 'Spike', 'Hermit King', 'Wolf Pup', 'Wolf', 'Werewolf', 'Snakelet', 'Snake', 'Snake Naga',
+             'Dragon Spark', 'Dragon Fire', 'Dragon Inferno'],
+         'Monsters Ultimate Pack 03 Cute Series': [
+             'Dog Pup', 'Dog Bark', 'Dog Bowwow', 'Burrow', 'Mole Rat', 'Mole Rat King', 'Cacti', 'Cactus', 'Cactus Boss',
+             'Cat Meow', 'Cat Lightning', 'Cat Bolt']}
+# Forms whose up axis the converter guesses wrong, set by hand after looking at them.
+UP = {'Mole Rat': 'y', 'Cactus': 'z'}
 # Which animation of each form the game plays as idle, walk, jump and happy: the first that exists.
 PICK = {'idle': ['Idle', 'Fly Idle', 'Ground Idle'],
         'walk': ['Walk Forward In Place', 'Slither Forward In Place', 'Slither Foward In Place', 'Move Forward In Place',
@@ -43,13 +48,21 @@ def unpack(pkg, into):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
     os.makedirs(os.path.join(GAME, 'mon'), exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        files = unpack(sys.argv[1], tmp)
-        for form in FORMS:
-            name, base = form.replace(' ', ''), f'{PACK}/{form} Cute Series'
+    for pkg in sys.argv[1:]:
+        with tempfile.TemporaryDirectory() as tmp:
+            build(unpack(pkg, tmp), tmp)
+    print('Done. Run portraits.py to redraw the shop pictures.')
+
+
+def build(files, tmp):
+    for pack, forms in PACKS.items():
+        if not any(k.startswith(f'Assets/{pack}/') for k in files):
+            continue
+        for form in forms:
+            name, base = form.replace(' ', ''), f'Assets/{pack}/{form} Cute Series'
             for kind, suffix in (('', ''), (' Emission', '_em')):  # texture, and the glow texture if it has one
                 psd = files.get(f'{base}/Textures/{form}{kind}.psd')
                 if psd:
@@ -60,14 +73,13 @@ def main():
                 if hit:
                     clips.append(f'{clip}={hit}')
             glb = os.path.join(tmp, name + '.glb')
-            r = subprocess.run(['node', os.path.join(HERE, 'convert-form.mjs'), files[f'{base}/FBX/{form}.FBX'], glb, *clips],
+            r = subprocess.run(['node', os.path.join(HERE, 'convert-form.mjs'), files[f'{base}/FBX/{form}.FBX'], glb, *clips, *([f'up={UP[form]}'] if form in UP else [])],
                                cwd=HERE, capture_output=True, text=True)
             if r.returncode or not os.path.exists(glb):
                 sys.exit(f'{form}: conversion failed\n{r.stderr[-800:]}')
             with open(glb, 'rb') as f, open(os.path.join(GAME, 'mon', name + '.txt'), 'w') as out:
                 out.write(base64.b64encode(f.read()).decode())
             print('ok', form, next((l for l in r.stdout.splitlines() if l.startswith('RESULT')), '')[7:60])
-    print('Done. Run portraits.py to redraw the shop pictures.')
 
 
 if __name__ == '__main__':

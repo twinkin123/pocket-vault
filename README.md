@@ -24,7 +24,7 @@ Other rules:
 
 - There is no deposit step and no team to pick.
 - A creature holds at most 32 stakes at once.
-- 7 creature lines in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
+- 11 creature lines in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
 - Each line has three forms. A creature evolves at 5x and 20x the price it was bought at.
   Evolving is looks only: earnings depend on power, not form. The form follows the creature's
   current power, so unlocking power can take it back to an earlier form.
@@ -100,17 +100,17 @@ cargo-build-sbf                 # then copy target/deploy/pocket_vault.so to bui
 
 ## Creature art (not in this repository)
 
-The creatures come from Meshtint's *Monsters Ultimate Pack 02 Cute Series*, a paid Unity
-Asset Store pack. Its files must not be shared in a public repository, so `game/mon/` and
+The creatures come from Meshtint's *Monsters Ultimate Pack 02* and *Pack 03 (Cute Series)*,
+paid Unity Asset Store packs. Their files must not be shared in a public repository, so `game/mon/` and
 `game/por/` are left out of git. To rebuild them from your own copy of the pack:
 
 ```
 cd tools/creatures && npm install
-python3 build.py <path to Monsters_Ultimate_Pack_02_Cute_Series.unitypackage>
+python3 build.py <Pack 02 .unitypackage> <Pack 03 .unitypackage>
 python3 portraits.py
 ```
 
-That writes the models and textures into `game/mon/` and the pictures into `game/por/`. Check the pack's licence covers
+That writes the models and textures into `game/mon/` and the pictures into `game/por/`. Check the packs' licence covers
 your use (a web game built outside Unity, and a game involving crypto) before launch.
 
 ## Deploying to a test network
@@ -121,7 +121,7 @@ your use (a web game built outside Unity, and a game involving crypto) before la
    upgrade of it.)
 2. `node scripts/deploy.mjs --key <admin key file>` deploys `build/pocket_vault.so`.
 3. `node scripts/setup.mjs --program <PROGRAM_ID> --key <admin key file> --fund 1`
-   sets the rules, adds the 7 creatures, switches invites on and funds the
+   sets the rules, adds the 11 creatures, switches invites on and funds the
    rewards pool. Add `--dry` to see the plan without sending anything.
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.
