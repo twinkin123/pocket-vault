@@ -197,6 +197,16 @@ box-shadow:0 0 0 6px #6a4fe0,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.5),0
 #wallet,#top #rate{white-space:nowrap;flex:0 0 auto}
 @media(max-width:560px){#top{gap:6px}#wallet{padding:6px 12px 6px 44px}#wallet::before{width:26px;height:26px;margin-top:-16px;font-size:13px;left:9px}#wallet small{font-size:10px}#top #bal{font-size:17px}#top #rate{padding:8px 9px;font-size:12px}#top #acct{width:44px;height:44px}}
 @media(max-width:360px){#top{gap:4px}#wallet{padding:5px 8px 5px 36px}#wallet::before{width:22px;height:22px;margin-top:-14px;font-size:11px;left:7px;border-width:2px}#top #bal{font-size:15px}#top #rate{padding:6px 6px;font-size:11px}#top #acct{width:40px;height:40px}}
+/* invite share row: percent on top, one-line range below */
+.tiers.ref5{grid-template-columns:repeat(5,minmax(0,1fr))}.tiers.ref5 div{padding:12px 2px 10px}.tiers.ref5 b{display:block;line-height:1.1}.tiers.ref5 i{white-space:nowrap;font-size:12px;margin-top:4px}
+@media(max-width:560px){.tiers.ref5{gap:4px}.tiers.ref5 b{font-size:19px}.tiers.ref5 i{font-size:10.5px;letter-spacing:-.2px}}
+@media(max-width:360px){.tiers.ref5 b{font-size:17px}.tiers.ref5 i{font-size:9.5px}}
+/* menu: rows you can tap look like buttons (white, outlined, raised, arrow); info boxes stay flat */
+.row2{background:#fff;border:2px solid #dcd8f2;box-shadow:0 4px 0 #dcd8f2;transition:transform .08s,box-shadow .08s}
+.row2:active{transform:translateY(3px);box-shadow:0 1px 0 #dcd8f2}
+.row2 span{flex:none}.row2 small{flex:1;min-width:0}
+.row2::after{content:'›';flex:none;font-size:26px;line-height:1;font-weight:900;color:#5b43d6;margin-left:2px}
+.x.bk{font-size:28px;line-height:1;padding-bottom:4px;background:#fff;border:2px solid #dcd8f2;color:#5b43d6}
 </style>
 </head>
 <body>
