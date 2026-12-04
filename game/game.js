@@ -51,10 +51,10 @@ const TIER=[0,.005,.01,.015,.025],teamRate=(n=st.mons.filter(m=>m.on).length)=>T
 const lvOf=m=>Math.max(1,Math.floor(m.dep/priceOf(SP[m.sp])+1e-6)),movable=m=>{const x=m.dep-(m.base!=null?m.base:priceOf(SP[m.sp]));return x>1e-9?x:0;};
 const MILE=[5,25,100],stage=m=>MILE.filter(x=>m.dep>=x).length,nextMile=m=>MILE.find(x=>m.dep<x),STAGE=['','Bronze','Silver','Gold'],SCOL=['','#d08a4a','#c9d2e3','#ffc83a'];
 // Each buy or power-up is its own stake ("part") locked for HOLD days. `at` is when its lock started;
-// parts made on the same game day share one start so they count as one.
+// every part runs its own timer from the moment it was made.
 const lotsOf=m=>{if(!m.lots)m.lots=m.dep>0?[{a:m.dep,at:m.at||Date.now()}]:[];return m.lots;},isReady=l=>Date.now()-l.at>=HOLD*GDAY,daysLeft=l=>Math.max(1,Math.ceil(HOLD-(Date.now()-l.at)/GDAY));
 const readyAmt=m=>lotsOf(m).filter(isReady).reduce((x,l)=>x+l.a,0),nextLot=m=>lotsOf(m).filter(l=>!isReady(l)).sort((a,b)=>a.at-b.at)[0]||null;
-const addLot=(m,x)=>{const at=Math.floor(Date.now()/GDAY)*GDAY,L=lotsOf(m),same=L.find(l=>l.at===at);if(same)same.a+=x;else L.push({a:x,at});m.dep+=x;m.at=Date.now();m.lv=lvOf(m);};
+const addLot=(m,x)=>{lotsOf(m).push({a:x,at:Date.now()});m.dep+=x;m.at=Date.now();m.lv=lvOf(m);};
 const growLots=(m,x)=>{const L=lotsOf(m),tot=L.reduce((y,l)=>y+l.a,0);if(tot<=0)return;L.forEach(l=>{l.a+=x*l.a/tot;});m.dep+=x;m.lv=lvOf(m);}; // reinvest: each part gets back what it earned, dates unchanged
 const funds=()=>st.bal+(st.wal||0),pay=p=>{const f=Math.min(st.bal,p);st.bal-=f;st.wal=(st.wal||0)-(p-f);}; // Pocket first, then the wallet
 function unlock(m){const x=readyAmt(m);if(x<=0)return 0;m.lots=lotsOf(m).filter(l=>!isReady(l));m.dep=Math.max(0,m.dep-x);if(m.dep<1e-9){m.dep=0;m.on=false;}m.lv=lvOf(m);st.bal+=x;return x;}
