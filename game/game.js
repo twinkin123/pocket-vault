@@ -9,38 +9,26 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(n,d=2)=>{if(d===0)return Number(n.toFixed(4)).toLocaleString('en-US',{maximumFractionDigits:4})+' SOL';const a=Math.abs(n),k=a>=1000?2:a>=10?3:4;return n.toLocaleString('en-US',{minimumFractionDigits:k,maximumFractionDigits:k})+' SOL';};
 const SPECIES=[
-{id:'panda',file:'Panda',name:'Bambu',rar:'Common',type:'Forest',col:'#9aa3b5',h:1.25,blurb:'Naps most of the day and still earns its keep.'},
-{id:'cactus',file:'Cactus',name:'Prickle',rar:'Common',type:'Desert',col:'#5fc46a',h:1.3,blurb:'Stores sunshine all day and blooms when it is happy.'},
-{id:'crab',file:'Crab',name:'Snapper',rar:'Common',type:'Water',col:'#f0685a',h:1.0,blurb:'Collects shiny things and never lets go of a coin.'},
-{id:'deer',file:'Deer',name:'Fawnix',rar:'Common',type:'Forest',col:'#b98a5a',h:1.35,blurb:'Shy at first, loyal for life.'},
-{id:'chicken',file:'Chicken',name:'Peeper',rar:'Common',type:'Sky',col:'#f2c230',h:1.0,blurb:'Small, loud, and first up every morning.'},
-{id:'pig',file:'Pig',name:'Truffle',rar:'Common',type:'Earth',col:'#c98ad0',h:1.05,blurb:'Can sniff out a coin buried a mile away.'},
-{id:'yeti',file:'Yeti',name:'Frostle',rar:'Rare',type:'Ice',col:'#58b8e8',h:1.45,blurb:'Came down from the peaks looking for warmer company.'},
-{id:'ghost',file:'Ghost',name:'Wisp',rar:'Rare',type:'Spirit',col:'#c9cfe0',h:1.4,blurb:'Friendly, a little nosy, and very good at guarding vaults.'},
-{id:'alien',file:'Alien',name:'Tentoo',rar:'Rare',type:'Cosmic',col:'#9a62e0',h:1.3,blurb:'Fell from the stars and decided to stay.'},
-{id:'gdemon',file:'GreenDemon',name:'Grumble',rar:'Rare',type:'Earth',col:'#3fbf8a',h:1.4,blurb:'Looks grumpy. Is actually delighted to see you.'},
-{id:'mushroom',file:'Mushroom',name:'Sporo',rar:'Rare',type:'Forest',col:'#d9705a',h:1.2,blurb:'Grows a little every time it rains.'},
-{id:'penguin',file:'Penguin',name:'Waddle',rar:'Rare',type:'Ice',col:'#8a93a8',h:1.1,blurb:'Slides everywhere it can and walks only when it must.'},
-{id:'bee',file:'Bee',name:'Buzzle',rar:'Rare',type:'Sky',col:'#f2c230',h:1.0,fly:1,blurb:'Busy from sunrise to sunset and proud of it.'},
-{id:'demon',file:'Demon',name:'Embro',rar:'Epic',type:'Fire',col:'#f0503c',h:1.5,blurb:'Its horns glow hotter the more it has saved up.'},
-{id:'cyclops',file:'Cyclops',name:'Monoko',rar:'Epic',type:'Earth',col:'#e0a04a',h:1.6,blurb:'One eye, always on your earnings.'},
-{id:'alientall',file:'Alien_Tall',name:'Lanko',rar:'Epic',type:'Cosmic',col:'#3fb8c0',h:1.65,blurb:'Three eyes, so it never misses a thing.'},
-{id:'bat',file:'Bat',name:'Nocta',rar:'Epic',type:'Spirit',col:'#6a6f8a',h:1.1,fly:1,blurb:'Keeps watch over your team all night.'},
-{id:'tree',file:'Tree',name:'Barkley',rar:'Epic',type:'Forest',col:'#8a6a4a',h:1.65,blurb:'Older than the meadow and in no hurry at all.'},
-{id:'dragon',file:'YellowDragon',name:'Zapwing',rar:'Legendary',type:'Sky',col:'#ffc83a',h:1.2,fly:1,blurb:'A tiny dragon with a very large opinion of itself.'},
-{id:'cthulhu',file:'Cthulhu',name:'Tidelord',rar:'Legendary',type:'Water',col:'#4aa87a',h:1.3,fly:1,blurb:'Rose from the deep and brought the tide with it.'},
-{id:'skull',file:'Skull',name:'Skully',rar:'Legendary',type:'Spirit',col:'#d9cf9a',h:1.35,blurb:'Ancient, cheerful, and impossible to scare.'}];
+{id:'flower',rar:'Common',type:'Grass',col:'#ff8fb8',blurb:'Starts as a tiny bud and opens up as it grows.',forms:[['Bud','Bud',.95],['Bloom','Bloom',1.25],['Blossom','Blossom',1.5]]},
+{id:'bomb',rar:'Common',type:'Blast',col:'#6f7fa8',blurb:'Fizzes with excitement every time you collect.',forms:[['Bomb','Bomb',1],['SnowBomb','Snow Bomb',1.25],['PoisonBomb','Poison Bomb',1.45]]},
+{id:'fairy',rar:'Rare',type:'Sun',col:'#ffc83a',blurb:'Soaks up sunshine all day and turns it into SOL.',forms:[['SunBlossom','Sun Blossom',1],['SunflowerFairy','Sunflower Fairy',1.3],['SunfloraPixie','Sunflora Pixie',1.5]]},
+{id:'crab',rar:'Rare',type:'Water',col:'#f0685a',blurb:'Hides in its shell until it is ready to be king.',forms:[['Shell','Shell',.9],['Spike','Spike',1.2],['HermitKing','Hermit King',1.6]]},
+{id:'wolf',rar:'Epic',type:'Forest',col:'#7c8db5',blurb:'A loyal pup that grows up to lead the pack.',forms:[['WolfPup','Wolf Pup',1],['Wolf','Wolf',1.35],['Werewolf','Werewolf',1.75]]},
+{id:'snake',rar:'Epic',type:'Poison',col:'#8fd14f',blurb:'Quiet, patient, and always coiled around your earnings.',forms:[['Snakelet','Snakelet',.9],['Snake','Snake',1.25],['SnakeNaga','Snake Naga',1.75]]},
+{id:'dragon',rar:'Legendary',type:'Fire',col:'#ff7a2f',blurb:'A spark today, an inferno one day.',forms:[['DragonSpark','Dragon Spark',1.05],['DragonFire','Dragon Fire',1.45],['DragonInferno','Dragon Inferno',1.9]]}];
+SPECIES.forEach(s=>{s.name=s.forms[0][1];});
 const SP=Object.fromEntries(SPECIES.map(s=>[s.id,s]));
 const RAR={Common:{col:'#8fe0a0'},Rare:{col:'#8cc4ff'},Epic:{col:'#cfa6ff'},Legendary:{col:'#ffd35a'}};
 const PRICE={Common:.1,Rare:1,Epic:3,Legendary:10};const worth=r=>PRICE[r];
 // LIVE: a program address is set, so the game uses the real Solana program instead of pretend SOL.
-const LIVE=!!CONFIG.programId,KEY=LIVE?'pv18live':'pv18';
+const LIVE=!!CONFIG.programId,KEY=LIVE?'pv19live':'pv19';
 const HOLD=30,SELLFEE=.05; // days a stake is locked; the fee on withdrawing. Both are fixed in the program
 const SPEED=LIVE?1:600,MAXSHOW=4; // the demo clock runs 600 times fast; the meadow shows the 4 most powerful creatures
 const GDAY=86400000/SPEED; // one game day, in real milliseconds
-const def=()=>({bal:0,wal:25,earned:0,pend:0,next:10,mons:[{u:1,sp:'panda',dep:.1,lv:1,on:true,xp:0,at:Date.now()-31*GDAY},{u:2,sp:'yeti',dep:1,lv:1,on:true,xp:0,at:Date.now()-12*GDAY}],seen:{panda:1,yeti:1},t:Date.now()});
+const def=()=>({bal:0,wal:25,earned:0,pend:0,next:10,mons:[{u:1,sp:'flower',dep:.1,lv:1,on:true,xp:0,at:Date.now()-31*GDAY},{u:2,sp:'crab',dep:1,lv:1,on:true,xp:0,at:Date.now()-12*GDAY}],seen:{flower:1,crab:1},t:Date.now()});
 let st;try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!st||!st.mons)st=def();
+st.mons=st.mons.filter(m=>SP[m.sp]); // drop creatures that are no longer in the game
 if(!LIVE&&st.wal==null){st.wal=st.bal;st.bal=0;}
 st.mons.forEach(m=>{m.on=m.dep>0;}); // no team to pick: every creature with power earns // older saves had one demo balance: it becomes the demo wallet
 if(LIVE)st=Object.assign(def(),{bal:0,mons:[],seen:{},pend:0,earned:0,auto:false},{wallet:st.wallet||null,intro:st.intro||0});
@@ -48,7 +36,10 @@ const save=()=>{st.mons.forEach(m=>{m.on=m.dep>0;});st.t=Date.now();try{localSto
 const counts=m=>m.dep>0&&m.dep>=(m.base!=null?m.base:PRICE[SP[m.sp].rar])-1e-9,rateCount=()=>Math.max(st.mons.filter(counts).length,st.mons.some(m=>m.dep>0)?1:0); // below the price it was bought at a creature still earns but does not count
 const TIER=[0,.005,.01,.015,.025],teamRate=(n=rateCount())=>TIER[Math.min(4,n)],daily=m=>m.on?m.dep*teamRate():0,totalDaily=()=>st.mons.reduce((s,m)=>s+daily(m),0);
 const lvOf=m=>Math.max(1,Math.floor(m.dep/priceOf(SP[m.sp])+1e-6));
-const MILE=[5,25,100],stage=m=>MILE.filter(x=>m.dep>=x).length,nextMile=m=>MILE.find(x=>m.dep<x),STAGE=['','Bronze','Silver','Gold'],SCOL=['','#d08a4a','#c9d2e3','#ffc83a'];
+// Evolution: a creature changes form at 10x and 100x the price it was bought at. Looks only; earnings do not change.
+const EVO=[10,100],baseOf=m=>m.base!=null?m.base:priceOf(SP[m.sp]);
+const formOf=m=>m.dep>=EVO[1]*baseOf(m)-1e-9?2:m.dep>=EVO[0]*baseOf(m)-1e-9?1:0,nextEvo=m=>{const f=formOf(m);return f<2?EVO[f]*baseOf(m):null;};
+const F=(id,f)=>{const x=SP[id].forms[f];return {file:x[0],name:x[1],h:x[2]};},monName=m=>F(m.sp,formOf(m)).name,por=(id,f=0)=>'por/'+SP[id].forms[f][0]+'.png';
 // Each buy or power-up is its own stake ("part") locked for HOLD days. `at` is when its lock started;
 // every stake runs its own timer from the moment it was made.
 const lotsOf=m=>{if(!m.lots)m.lots=m.dep>0?[{a:m.dep,at:m.at||Date.now()}]:[];return m.lots;},isReady=l=>Date.now()-l.at>=HOLD*GDAY,daysLeft=l=>Math.max(1,Math.ceil(HOLD-(Date.now()-l.at)/GDAY));
@@ -58,7 +49,7 @@ const growLots=(m,x)=>{const L=lotsOf(m),tot=L.reduce((y,l)=>y+l.a,0);if(tot<=0)
 const funds=()=>st.bal+(st.wal||0),pay=p=>{const f=Math.min(st.bal,p);st.bal-=f;st.wal=(st.wal||0)-(p-f);}; // Pocket first, then the wallet
 function unlock(m){const x=readyAmt(m);if(x<=0)return 0;m.lots=lotsOf(m).filter(l=>!isReady(l));m.dep=Math.max(0,m.dep-x);if(m.dep<1e-9){m.dep=0;m.on=false;}m.lv=lvOf(m);st.bal+=x;return x;}
 const MAX_LOTS=32; // the program's limit on separate stakes in one creature
-function upgrade(m,n,amt){const p=amt!=null?amt:priceOf(SP[m.sp])*n;if(funds()<p){toast('Not enough SOL in your Pocket and wallet');return false;}if(lotsOf(m).length>=MAX_LOTS){toast(SP[m.sp].name+' already holds '+MAX_LOTS+' separate stakes. Unlock one first.');return false;}if(LIVE){const id=m.sp,sid=spIdx(id);liveDo(()=>[chain.ix.addValue(me(),sid,lam(p),Math.min(liveInfo.balLam,lam(p)),myRef())],()=>{SFX.up();const n2=st.mons.find(x=>x.sp===id);toast(SP[id].name+' powered up to '+fmt(n2?n2.dep:0,0)+'. What you added unlocks in '+HOLD+' days.');if(open==='mon'&&n2)monSheet(n2.u);else if(open==='shop')shopSheet();},'wallet');return false;}const s0=stage(m),was0=m.dep<=0;pay(p);addLot(m,p);if(was0){m.on=true;if(typeof syncActors==='function')syncActors();}save();paint();SFX.up();const a=actors.find(a=>a.m===m);if(a){a.busy=2;play(a,'dance');}toast(stage(m)>s0?SP[m.sp].name+' evolved to '+STAGE[stage(m)]+'! It is a new look and does not change earnings.':SP[m.sp].name+' powered up to '+fmt(m.dep,0)+'. What you added unlocks in '+HOLD+' days.');return true;}
+function upgrade(m,n,amt){const p=amt!=null?amt:priceOf(SP[m.sp])*n;if(funds()<p){toast('Not enough SOL in your Pocket and wallet');return false;}if(lotsOf(m).length>=MAX_LOTS){toast(SP[m.sp].name+' already holds '+MAX_LOTS+' separate stakes. Unlock one first.');return false;}if(LIVE){const id=m.sp,sid=spIdx(id);liveDo(()=>[chain.ix.addValue(me(),sid,lam(p),Math.min(liveInfo.balLam,lam(p)),myRef())],()=>{SFX.up();const n2=st.mons.find(x=>x.sp===id);toast((n2?monName(n2):SP[id].name)+' powered up to '+fmt(n2?n2.dep:0,0)+'. What you added unlocks in '+HOLD+' days.');if(open==='mon'&&n2)monSheet(n2.u);else if(open==='shop')shopSheet();},'wallet');return false;}const f0=formOf(m),was0=m.dep<=0;pay(p);addLot(m,p);if(was0){m.on=true;if(typeof syncActors==='function')syncActors();}save();paint();SFX.up();const a=actors.find(a=>a.m===m);if(a){a.busy=2;play(a,'dance');}if(formOf(m)>f0)evoToast(m,f0);else toast(monName(m)+' powered up to '+fmt(m.dep,0)+'. What you added unlocks in '+HOLD+' days.');return true;}
 const onCount=()=>st.mons.filter(m=>m.on).length; // how many creatures have power (all of them earn)
 const addToTeam=amt=>{const on=st.mons.filter(m=>m.on),tot=on.reduce((s,m)=>s+m.dep,0);if(!tot)return false;on.forEach(m=>growLots(m,amt*m.dep/tot));st.reinv=(st.reinv||0)+amt;return true;};
 const accrue=sec=>{const all=Math.max(0,sec)*SPEED/86400,days=all;if(st.auto){const days=all;const r=teamRate(),gain=st.mons.reduce((s,m)=>s+(m.on?m.dep*(Math.exp(r*days)-1):0),0),x=st.pend+gain;if(x>0&&addToTeam(x)){st.earned+=x;st.pend=0;}}else st.pend+=Math.max(0,totalDaily()*days);};
@@ -116,27 +107,42 @@ const cm=new THREE.MeshStandardMaterial({color:'#fff',roughness:1,emissive:'#fff
 [[-50,26,-90,5],[30,32,-110,6.5],[-10,22,-70,4],[70,24,-80,4.5],[-90,30,-100,6],[110,34,-120,7]].forEach(([x,y,z,sc])=>{const g=new THREE.Group();g.position.set(x,y,z);g.scale.setScalar(sc);[[0,0,0,1.3],[1.5,-.2,0,1],[-1.4,-.3,0,1.05],[.5,.55,.2,1]].forEach(([a,b,c,r])=>{const q=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),cm);q.position.set(a,b,c);q.scale.y=.7;g.add(q);});S.add(g);clouds.push(g);});
 }
 // creatures
-const BASE={},portraits={};
-const loading={};
-function loadMon(id){if(BASE[id])return Promise.resolve();if(loading[id])return loading[id];const s=SP[id],L=new FBXLoader(),TL=new THREE.TextureLoader();
-return loading[id]=Promise.all([fetch('mon/'+s.file+'.txt').then(r=>r.text()),TL.loadAsync('mon/'+s.file+'.png')]).then(([txt,tex])=>{tex.colorSpace=THREE.SRGBColorSpace;const o=L.parse(b64(txt).buffer,'mon/');const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.75,emissive:'#ffffff',emissiveMap:tex,emissiveIntensity:.1});
-o.traverse(m=>{if(m.isMesh){m.material=mat;m.castShadow=true;m.frustumCulled=false;}});const b=new THREE.Box3().setFromObject(o);const k=s.h*1.25/(b.max.y-b.min.y);const clip=re=>o.animations.find(a=>re.test(a.name));const idle=clip(/Idle$/)||clip(/Flying$/)||o.animations[0];
-BASE[id]={o,k,y0:-b.min.y*k,clips:{idle,walk:clip(/Walk$/)||clip(/Flying$/)||idle,jump:clip(/Jump$/)||clip(/Flying$/)||idle,dance:clip(/Dance$/)||clip(/Bite_Front$/)||clip(/Flying$/)||idle}};});}
-async function loadMons(){const ids=[...new Set(st.mons.map(m=>m.sp))];let n=0;await Promise.all(ids.map(id=>loadMon(id).then(()=>prog(30+Math.round(++n/ids.length*60)))));}
-SPECIES.forEach(s=>portraits[s.id]='por/'+s.id+'.png');
-function makeMon(id){const B=BASE[id],inner=SkeletonUtils.clone(B.o);inner.scale.multiplyScalar(B.k);inner.position.y=B.y0;const g=new THREE.Group();g.add(inner);const mx=new THREE.AnimationMixer(inner);const acts={};for(const k in B.clips)if(B.clips[k])acts[k]=mx.clipAction(B.clips[k]);return {g,mx,acts,cur:null};}
+// Creature models: one file per form (a GLB, base64 in a .txt), with its texture and, for some, a glow texture.
+const BASE={},loading={},GLL=new GLTFLoader(),GLOW=new Set(['Bud','Bomb','DragonInferno','PoisonBomb','SnakeNaga','Snake','Snakelet','Werewolf']);
+function loadForm(id,f){const key=id+':'+f;if(BASE[key])return Promise.resolve();if(loading[key])return loading[key];const fm=F(id,f),TL=new THREE.TextureLoader();
+const tex=n=>TL.loadAsync('mon/'+n+'.png').then(t=>{t.colorSpace=THREE.SRGBColorSpace;return t;});
+return loading[key]=Promise.all([fetch('mon/'+fm.file+'.txt').then(r=>{if(!r.ok)throw new Error('Could not load '+fm.file);return r.text();}),tex(fm.file),GLOW.has(fm.file)?tex(fm.file+'_em'):null])
+.then(([txt,map,em])=>new Promise((res,rej)=>GLL.parse(b64(txt).buffer,'',g=>res([g,map,em]),rej))).then(([g,map,em])=>{const o=g.scene;
+const skin=new THREE.MeshStandardMaterial({map,roughness:.7,emissive:'#ffffff',emissiveMap:em||map,emissiveIntensity:em?.9:.12}),glass=new THREE.MeshPhysicalMaterial({color:'#b8ffb0',transparent:true,opacity:.45,roughness:.05,clearcoat:1});
+o.traverse(m=>{if(m.isMesh){m.material=/glass/i.test(m.name)?glass:skin;m.castShadow=true;m.frustumCulled=false;}});o.updateMatrixWorld(true);
+const clip=n=>g.animations.find(a=>a.name===n),idle=clip('idle')||g.animations[0],box=()=>{o.traverse(m=>{if(m.isMesh)m.boundingBox=null;});o.updateMatrixWorld(true);return new THREE.Box3().setFromObject(o);};
+// Measure in the idle pose: flying forms hover well above where they rest, so size them as they look in play and keep a small hover.
+const rest=box(),mx=new THREE.AnimationMixer(o);mx.clipAction(idle).play();mx.update(.3);const b=box();mx.stopAllAction();mx.uncacheRoot(o);
+const k=fm.h*1.25/(b.max.y-b.min.y),y0=-b.min.y*k+Math.min(.45,Math.max(0,(b.min.y-rest.min.y)*k));
+BASE[key]={o,k,y0,top:y0+b.max.y*k,clips:{idle,walk:clip('walk')||idle,jump:clip('jump')||clip('happy')||idle,dance:clip('happy')||clip('jump')||idle}};});}
+const loadMon=id=>loadForm(id,0);
+async function loadMons(){const keys=[...new Set(st.mons.map(m=>m.sp+':'+formOf(m)))];let n=0;await Promise.all(keys.map(k=>{const [id,f]=k.split(':');return loadForm(id,+f).then(()=>prog(30+Math.round(++n/keys.length*60)));}));}
+function makeMon(key){const B=BASE[key],inner=SkeletonUtils.clone(B.o);inner.scale.multiplyScalar(B.k);inner.position.y=B.y0;const g=new THREE.Group();g.add(inner);const mx=new THREE.AnimationMixer(inner);const acts={};for(const k in B.clips)if(B.clips[k])acts[k]=mx.clipAction(B.clips[k]);return {g,mx,acts,cur:null};}
 function play(a,name,fade=.25){const n=a.acts[name];if(!n||a.cur===n)return;n.reset().fadeIn(fade).play();if(a.cur)a.cur.fadeOut(fade);a.cur=n;}
-function makePortraits(){const c=document.createElement('canvas');c.width=c.height=320;const r=new THREE.WebGLRenderer({canvas:c,antialias:true,alpha:true,preserveDrawingBuffer:true});r.setClearColor(0,0);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.15;
-const ps=new THREE.Scene();ps.add(new THREE.HemisphereLight('#fff','#b0a890',1.9));const d=new THREE.DirectionalLight('#fff',2.2);d.position.set(3,5,6);ps.add(d);const cam=new THREE.PerspectiveCamera(28,1,.1,50);
-SPECIES.forEach(s=>{const a=makeMon(s.id);play(a,'idle',0);a.mx.update(.4);a.g.rotation.y=.35;ps.add(a.g);a.g.updateMatrixWorld(true);cam.position.set(0,s.h*.7,s.h*4+.7);cam.lookAt(0,s.h*.62,0);r.render(ps,cam);portraits[s.id]=c.toDataURL();ps.remove(a.g);});r.dispose();}
+async function drawPortraits(){const c=document.createElement('canvas');c.width=c.height=320;const r=new THREE.WebGLRenderer({canvas:c,antialias:true,alpha:true,preserveDrawingBuffer:true});r.setClearColor(0,0);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.15;
+const ps=new THREE.Scene();ps.add(new THREE.HemisphereLight('#fff','#b0a890',1.9));const d=new THREE.DirectionalLight('#fff',2.2);d.position.set(3,5,6);ps.add(d);const cam=new THREE.PerspectiveCamera(28,1,.1,80),out={};
+for(const s of SPECIES)for(let f=0;f<3;f++){await loadForm(s.id,f);const a=makeMon(s.id+':'+f);play(a,'idle',0);a.mx.update(.4);a.g.rotation.y=.4;ps.add(a.g);a.g.updateMatrixWorld(true);
+a.g.traverse(m=>{if(m.isMesh)m.boundingBox=null;});const b=new THREE.Box3().setFromObject(a.g),ctr=b.getCenter(new THREE.Vector3()),sz=b.getSize(new THREE.Vector3()),R=Math.max(sz.y,sz.x*.95)*.62;cam.position.set(ctr.x,ctr.y+R*.25,ctr.z+R/Math.tan(14*Math.PI/180));cam.lookAt(ctr);r.render(ps,cam);out[s.forms[f][0]]=c.toDataURL();ps.remove(a.g);}
+r.dispose();return out;}
 // actors on island
 const actors=[];
 const spot=()=>{for(let i=0;i<60;i++){const a=Math.random()*6.283,r=Math.sqrt(Math.random())*(IR-1.4),x=Math.cos(a)*r,z=Math.sin(a)*r;if(free(x,z,.4)&&!actors.some(a=>Math.hypot(a.tgt[0]-x,a.tgt[1]-z)<1.8))return [x,z];}return [0,2];};
 function syncActors(){const want=st.mons.filter(m=>m.on).sort((a,b)=>b.dep-a.dep).slice(0,MAXSHOW);
-for(let i=actors.length-1;i>=0;i--)if(!want.includes(actors[i].m)){S.remove(actors[i].g);if(actors[i].ring)S.remove(actors[i].ring);actors.splice(i,1);}
-want.forEach(m=>{if(actors.some(a=>a.m===m))return;const a=makeMon(m.sp);a.m=m;const [x,z]=spot();a.g.position.set(x,0,z);a.g.rotation.y=Math.random()*6;a.tgt=[x,z];a.wait=1+Math.random()*3;a.busy=0;S.add(a.g);play(a,'idle',0);actors.push(a);});}
+for(let i=actors.length-1;i>=0;i--)if(!want.includes(actors[i].m)){S.remove(actors[i].g);actors.splice(i,1);}
+want.forEach(m=>{if(actors.some(a=>a.m===m))return;const f=formOf(m),key=m.sp+':'+f;if(!BASE[key]){loadForm(m.sp,f).then(syncActors,e=>console.log(e));return;}const a=makeMon(key);a.m=m;a.f=f;const [x,z]=spot();a.g.position.set(x,0,z);a.g.rotation.y=Math.random()*6;a.tgt=[x,z];a.wait=1+Math.random()*3;a.busy=0;S.add(a.g);play(a,'idle',0);actors.push(a);});}
+let evoSaid='';
+function evoToast(m,f0){const k=m.u+':'+formOf(m);if(evoSaid===k)return;evoSaid=k;toast(F(m.sp,f0).name+' evolved into '+monName(m)+'!');}
+function evolve(a,f){const n=makeMon(a.m.sp+':'+f),old=a.g,f0=a.f;n.g.position.copy(old.position);n.g.rotation.y=old.rotation.y;S.remove(old);S.add(n.g);Object.assign(a,{g:n.g,mx:n.mx,acts:n.acts,cur:null,f,evo:0,pop:f>f0?1:0,busy:2.4});play(a,'dance',0);if(f>f0){evoFx(n.g.position);SFX.hatch();evoToast(a.m,f0);}}
 // fx
 const fx=[],coinG=new THREE.CylinderGeometry(.13,.13,.04,18),coinM=new THREE.MeshStandardMaterial({color:'#ffd84a',metalness:.85,roughness:.25,emissive:'#7a5200',emissiveIntensity:.35});
+const sparkG=new THREE.OctahedronGeometry(.1),sparkM=new THREE.MeshBasicMaterial({color:'#fff4a8'});
+function evoFx(p){for(let i=0;i<24;i++){const c=new THREE.Mesh(sparkG,sparkM),a=Math.random()*6.283,v=2+Math.random()*2.5;c.position.set(p.x,.9,p.z);S.add(c);fx.push({m:c,v:new THREE.Vector3(Math.cos(a)*v,4+Math.random()*4,Math.sin(a)*v),t:-i*.012});}
+const r=new THREE.Mesh(new THREE.RingGeometry(.55,.85,48),new THREE.MeshBasicMaterial({color:'#fff3a0',transparent:true,side:THREE.DoubleSide}));r.rotation.x=-Math.PI/2;r.position.set(p.x,.06,p.z);S.add(r);fx.push({m:r,ring:1,t:0});}
 function coinBurst(p,n=10){for(let i=0;i<n;i++){const c=new THREE.Mesh(coinG,coinM);c.position.set(p.x,1.1,p.z);S.add(c);fx.push({m:c,v:new THREE.Vector3((Math.random()-.5)*3,5+Math.random()*3,(Math.random()-.5)*3),t:-i*.02});}}
 // hud
 let shownBal=st.bal;
@@ -222,7 +228,7 @@ function withdrawSheet(){const x=st.bal,fee=x*SELLFEE;show(head('Withdraw','From
 // Rarity tabs, so the shop and the creatures list are short pages and not one long list.
 const RARS=['Common','Rare','Epic','Legendary'];let shopTab='Common',listTab='All';
 const tabs=(attr,cur,items)=>'<div class="tabs" role="tablist">'+items.map(([k,label,n])=>'<button role="tab" class="tab'+(k===cur?' on':'')+'" '+attr+'="'+k+'" style="'+(RAR[k]?'--tc:'+RAR[k].col:'')+'">'+label+(n!=null?'<i>'+n+'</i>':'')+'</button>').join('')+'</div>';
-function monList(){backTo=null;const row=m=>{const s=SP[m.sp];return '<button class="row" data-mon="'+m.u+'" style="--c:'+s.col+'"><span class="pt"><img alt="" src="'+portraits[m.sp]+'"></span><span><b>'+esc(s.name)+'</b><small>'+s.rar+(stage(m)?' · '+STAGE[stage(m)]:'')+' · '+fmt(m.dep,0)+'</small></span><span class="y'+(m.on?'':' off')+'">'+(m.on?'+'+fmt(daily(m))+'<i>a day</i>':m.dep>0?'Resting':'Empty')+(m.dep>0&&!counts(m)?'<i class="rdy">Not counting</i>':'')+(readyAmt(m)>0?'<i class="rdy">Ready to unlock</i>':'')+'</span></button>';};
+function monList(){backTo=null;const row=m=>{const s=SP[m.sp];return '<button class="row" data-mon="'+m.u+'" style="--c:'+s.col+'"><span class="pt"><img alt="" src="'+por(m.sp,formOf(m))+'"></span><span><b>'+esc(monName(m))+'</b><small>'+s.rar+' · '+fmt(m.dep,0)+'</small></span><span class="y'+(m.on?'':' off')+'">'+(m.on?'+'+fmt(daily(m))+'<i>a day</i>':m.dep>0?'Resting':'Empty')+(m.dep>0&&!counts(m)?'<i class="rdy">Not counting</i>':'')+(readyAmt(m)>0?'<i class="rdy">Ready to unlock</i>':'')+'</span></button>';};
 const all=st.mons.slice().sort((a,b)=>b.dep-a.dep),has=RARS.filter(r=>all.some(m=>SP[m.sp].rar===r));if(listTab!=='All'&&!has.includes(listTab))listTab='All';
 const shown=listTab==='All'?all:all.filter(m=>SP[m.sp].rar===listTab),keep=sheet.scrollTop,was=open==='list';
 // "All" is grouped under rarity headings; a rarity tab shows just that group
@@ -230,15 +236,16 @@ const body=listTab==='All'&&has.length>1?has.map(r=>'<p class="lab grp" style="-
 show(head('Your creatures','Every creature with power earns. More creatures means a higher rate for all of them.')+bonusBox()+'<p class="lab">'+all.length+' creature'+(all.length===1?'':'s')+' · '+all.filter(counts).length+' counting toward your rate</p>'+(has.length>1?tabs('data-ltab',listTab,[['All','All',all.length],...has.map(r=>[r,r,all.filter(m=>SP[m.sp].rar===r).length])]):'')+body,'list');if(was)sheet.scrollTop=keep;}
 let curMon=null;
 function monSheet(u){const m=st.mons.find(x=>x.u===u);if(!m)return;curMon=u;backTo='list';const s=SP[m.sp],n=rateCount(),pr=priceOf(s);
-show(head(s.name,esc(s.blurb))+'<div class="hero" style="--c:'+s.col+'"><div class="pt"><img alt="'+esc(s.name)+'" src="'+portraits[m.sp]+'"></div><div><div>'+tg(s.rar,RAR[s.rar].col)+' '+tg(s.type,'#e9e6f7')+' '+tg(m.on?'Earning':m.dep>0?'Resting':'Empty',m.on?'#bff0c8':'#e3e0f1')+'</div><div style="font-weight:900;font-size:26px;margin-top:8px">Power '+fmt(m.dep,0)+'</div><small style="color:var(--sub);font-weight:700">'+(stage(m)?STAGE[stage(m)]+' · ':'')+(nextMile(m)?'Turns '+STAGE[stage(m)+1]+' at '+fmt(nextMile(m),0):'Top look')+'</small></div></div>'
+const fo=formOf(m),ne=nextEvo(m),evo='<div class="evo">'+[0,1,2].map(i=>'<div class="'+(i===fo?'on':i>fo?'later':'')+'"><img alt="" src="'+por(m.sp,i)+'"><b>'+esc(F(m.sp,i).name)+'</b><small>'+(i===fo?'Now':i?'At '+fmt(EVO[i-1]*baseOf(m),0):'Start')+'</small></div>').join('<i>›</i>')+'</div>';
+show(head(monName(m),esc(s.blurb))+'<div class="hero" style="--c:'+s.col+'"><div class="pt"><img alt="'+esc(monName(m))+'" src="'+por(m.sp,fo)+'"></div><div><div>'+tg(s.rar,RAR[s.rar].col)+' '+tg(s.type,'#e9e6f7')+' '+tg(m.on?'Earning':m.dep>0?'Resting':'Empty',m.on?'#bff0c8':'#e3e0f1')+'</div><div style="font-weight:900;font-size:26px;margin-top:8px">Power '+fmt(m.dep,0)+'</div><small style="color:var(--sub);font-weight:700">'+(ne?'Evolves into '+esc(F(m.sp,fo+1).name)+' at '+fmt(ne,0)+' power':'Fully evolved')+'</small></div></div>'+evo
 +'<div class="dep"><small style="color:var(--sub);font-weight:800">'+(m.on?'EARNING':'EMPTY · POWER IT UP TO EARN')+'</small><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="big e">+'+fmt(daily(m))+'</span><span style="font-weight:800;color:var(--sub)">a day'+(m.on?' · your rate is '+(+(teamRate()*100).toFixed(2))+'%':'')+'</span></div>'+(!counts(m)?'<p class="warn">'+(m.dep>0?'This creature has less power than its shop price ('+fmt(m.base!=null?m.base:pr,0)+'). It still earns, but it is not counted when working out your rate. ':'It has no power, so it is not earning. ')+'Add '+fmt((m.base!=null?m.base:pr)-m.dep,0)+' or more and it counts again.</p>':'')+'</div>'
 +lockBox(m)+'<div class="dep"><small style="color:var(--sub);font-weight:800">POWER UP</small><div class="steps" style="grid-template-columns:1fr 1fr;margin-top:8px"><button class="btn gold" data-up="1" '+(funds()<pr?'disabled':'')+'>Add '+fmt(pr,0)+'</button><button class="btn gold" data-up="10" '+(funds()<pr*10?'disabled':'')+'>Add '+fmt(pr*10,0)+'</button></div><div style="display:flex;gap:8px;margin-top:8px"><input id="upAmt" type="number" inputmode="decimal" min="0" step="any" placeholder="Other amount in SOL" style="flex:1;min-width:0;padding:14px 16px;border-radius:16px;border:2px solid #d9d6f0;background:#fff;font:inherit;font-weight:700;font-size:16px;color:#14112a"><button class="btn" data-upx style="width:auto;padding:0 22px;margin:0">Add</button></div><p class="fine" style="margin-top:8px">Adds to this creature’s power so it earns more. What you add is locked for '+HOLD+' days from today. It does not change when your earlier amounts unlock.</p></div>'
 ,'mon');}
-function shopSheet(){const own=id=>st.mons.filter(m=>m.sp===id).length;show(head('Creature shop',(RF()||wantRef())?'A friend invited you. You get the full power you pay for, and the game pays them a share.':'What you pay becomes the creature’s power, locked for 30 days. More power earns more.')+tabs('data-stab',shopTab,RARS.map(r=>[r,r,fmt(priceOf(SPECIES.find(x=>x.rar===r)),0)]))+'<div class="cards">'+SPECIES.filter(s=>s.rar===shopTab).map(s=>{const n=own(s.id),p=priceOf(s);return '<div class="cc" style="--c:'+s.col+'"><div class="art"><img alt="'+esc(s.name)+'" src="'+portraits[s.id]+'"><span class="rib" style="background:'+RAR[s.rar].col+'">'+s.rar+'</span>'+(n?'<span class="own">Owned · '+fmt(st.mons.find(m=>m.sp===s.id).dep,0)+'</span>':'')+'</div><div class="cb"><b>'+esc(s.name)+'</b><small>'+esc(s.type)+' type</small><button class="btn gold" data-buy="'+s.id+'" '+(funds()<p?'disabled':'')+'>'+(n?'Add '+fmt(p,0):'Buy · '+fmt(p,0))+'</button></div></div>';}).join('')+'</div><p class="fine">Paid from your Pocket first, then your wallet. You can power up a creature you own as many times as you like.</p>','shop');}
+function shopSheet(){const own=id=>st.mons.filter(m=>m.sp===id).length;show(head('Creature shop',(RF()||wantRef())?'A friend invited you. You get the full power you pay for, and the game pays them a share.':'What you pay becomes the creature’s power, locked for 30 days. More power earns more.')+tabs('data-stab',shopTab,RARS.map(r=>[r,r,fmt(priceOf(SPECIES.find(x=>x.rar===r)),0)]))+'<div class="cards">'+SPECIES.filter(s=>s.rar===shopTab).map(s=>{const n=own(s.id),p=priceOf(s);return '<div class="cc" style="--c:'+s.col+'"><div class="art"><img alt="'+esc(s.name)+'" src="'+por(s.id)+'"><span class="rib" style="background:'+RAR[s.rar].col+'">'+s.rar+'</span>'+(n?'<span class="own">Owned · '+fmt(st.mons.find(m=>m.sp===s.id).dep,0)+'</span>':'')+'</div><div class="cb"><b>'+esc(s.name)+'</b><small>Evolves into '+esc(s.forms[1][1])+' and '+esc(s.forms[2][1])+'</small><button class="btn gold" data-buy="'+s.id+'" '+(funds()<p?'disabled':'')+'>'+(n?'Add '+fmt(p,0):'Buy · '+fmt(p,0))+'</button></div></div>';}).join('')+'</div><p class="fine">Paid from your Pocket first, then your wallet. You can power up a creature you own as many times as you like.</p>','shop');}
 let buying=false;async function buy(id){const sp=SP[id],p=priceOf(sp);const ex=st.mons.find(m=>m.sp===id);if(ex){if(upgrade(ex,1))shopSheet();return;}if(funds()<p){toast('Not enough SOL in your Pocket and wallet');return;}if(LIVE){const sid=spIdx(id),fresh=!st.seen[id];liveDo(()=>[chain.ix.buy(me(),sid,Math.min(liveInfo.balLam,lam(p)),myRef())],()=>{const m=st.mons.find(x=>x.sp===id);if(!m)return;hide();SFX.hatch();const a=actors.find(a=>a.m===m);if(a){a.busy=2.5;play(a,'dance');}reveal(sp,m,fresh);},'wallet');return;}
 if(buying)return;buying=true;toast(sp.name+' is on its way…');try{await loadMon(id);}catch(e){buying=false;toast('Could not load '+sp.name+'. Try again.');return;}buying=false;pay(p);const fresh=!st.seen[id];st.seen[id]=1;const m={u:st.next++,sp:id,dep:0,lv:1,on:false,xp:0,at:Date.now(),lots:[]};addLot(m,worth(sp.rar));st.mons.push(m);save();paint();hide();SFX.hatch();syncActors();const a=actors.find(a=>a.m===m);if(a){a.busy=2.5;play(a,'dance');}
 reveal(sp,m,fresh);}
-function reveal(sp,m,fresh){const id=sp.id;const rv=$('reveal');rv.style.setProperty('--c',sp.col);$('rImg').src=portraits[id];$('rImg').alt=sp.name;$('rName').textContent=sp.name;$('rSub').textContent='Your '+rateCount()+' creature'+(rateCount()===1?'':'s')+' now earn '+(+(teamRate()*100).toFixed(2))+'% a day.';$('rGo').textContent='See '+sp.name;$('rGo').onclick=()=>{rv.classList.remove('on');monSheet(m.u);};rv.classList.add('on');}
+function reveal(sp,m,fresh){const id=sp.id;const rv=$('reveal');rv.style.setProperty('--c',sp.col);$('rImg').src=por(id,formOf(m));$('rImg').alt=monName(m);$('rName').textContent=monName(m);$('rSub').textContent='Your '+rateCount()+' creature'+(rateCount()===1?'':'s')+' now earn '+(+(teamRate()*100).toFixed(2))+'% a day.';$('rGo').textContent='See '+monName(m);$('rGo').onclick=()=>{rv.classList.remove('on');monSheet(m.u);};rv.classList.add('on');}
 // Solana wallet connection: reads an address and balance only. Never asks for keys, signatures or payments.
 const short=a=>a.length>12?a.slice(0,4)+'…'+a.slice(-4):a;
 const RPC='https://api.mainnet-beta.solana.com';
@@ -287,7 +294,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){hide();$('reveal').classList
 function intro(){const S3=[['Buy creatures','Every creature you own earns SOL every day.','Shop'],['Collect more creatures','Every creature earns. More creatures means a higher rate for all of them, up to 2.5% a day with 4 or more.','Creatures'],['Collect when you like','Earnings keep building until you tap the gold coin. They go to your Pocket, which you can spend in the game or withdraw.','Collect']];let i=0;const el=$('intro');const draw=()=>{el.innerHTML='<div><div class="dots">'+S3.map((_,k)=>'<i class="'+(k===i?'on':'')+'"></i>').join('')+'</div><h2>'+S3[i][0]+'</h2><p>'+S3[i][1]+'</p><button class="btn gold">'+(i<2?'Next':'Start playing')+'</button></div>';el.querySelector('button').onclick=()=>{ac();SFX.tap();if(++i>2){el.classList.remove('on');st.intro=1;save();}else draw();};};draw();el.classList.add('on');}
 // tap creatures
 const v=new THREE.Vector3();const scr=(p,dy)=>{v.set(p.x,p.y+dy,p.z).project(C);return [(v.x*.5+.5)*cv.clientWidth,(-v.y*.5+.5)*cv.clientHeight];};
-cv.addEventListener('pointerdown',e=>{ac();if(open||document.body.classList.contains('gate'))return;let best=null,bd=70;actors.forEach(a=>{const [x,y]=scr(a.g.position,SP[a.m.sp].h*.9);const d=Math.hypot(x-e.clientX,y-e.clientY);if(d<bd){bd=d;best=a;}});
+cv.addEventListener('pointerdown',e=>{ac();if(open||document.body.classList.contains('gate'))return;let best=null,bd=70;actors.forEach(a=>{const [x,y]=scr(a.g.position,BASE[a.m.sp+':'+a.f].top*.7);const d=Math.hypot(x-e.clientX,y-e.clientY);if(d<bd){bd=d;best=a;}});
 if(best){SFX.open();best.busy=1;play(best,'jump');monSheet(best.m.u);}});
 // tags
 const tagEl=[];const placed=[];function tag(i,html,x,y,cls){if(i===0)placed.length=0;x=Math.max(76,Math.min(cv.clientWidth-76,x));for(let k=0;k<5;k++){if(placed.some(p=>Math.abs(p[0]-x)<150&&Math.abs(p[1]-y)<30))y-=30;else break;}placed.push([x,y]);let t=tagEl[i];if(!t){t=document.createElement('div');$('tags').appendChild(t);tagEl[i]=t;}if(t._h!==html){t.innerHTML=html;t._h=html;}t.className=cls||'';t.style.left=x+'px';t.style.top=y+'px';t.style.display='block';}
@@ -299,15 +306,16 @@ const zf=Math.max(1,Math.pow(1.25/C.aspect,.7));
 v.set(Math.sin(T*.12)*1.2,4.6*zf,13.5*zf);camP.lerp(v,1-Math.pow(.002,dt));v.set(0,1.1,-1);camL.lerp(v,1-Math.pow(.002,dt));
 C.position.copy(camP);C.lookAt(camL);
 let ti=0;const sh=open||$('reveal').classList.contains('on')||document.body.classList.contains('gate');
-actors.forEach(a=>{const g=a.g,s=SP[a.m.sp];a.mx.update(dt);const sg=stage(a.m);g.scale.setScalar([1,1.18,1.36,1.6][sg]);if(sg&&a.sg!==sg){if(a.ring)S.remove(a.ring);a.ring=new THREE.Mesh(new THREE.RingGeometry(.75,1,40),new THREE.MeshBasicMaterial({color:SCOL[sg],transparent:true,opacity:.85,side:THREE.DoubleSide}));a.ring.rotation.x=-Math.PI/2;S.add(a.ring);a.sg=sg;}if(a.ring){a.ring.position.set(g.position.x,.05,g.position.z);a.ring.scale.setScalar(g.scale.x*(1+Math.sin(T*3)*.05));a.ring.rotation.z=T*.6;}
+actors.forEach(a=>{{const f=formOf(a.m);if(f!==a.f&&!a.evo){a.evo=1;loadForm(a.m.sp,f).then(()=>evolve(a,f),()=>{a.evo=0;});}}const g=a.g,fm=F(a.m.sp,a.f);a.mx.update(dt);
+if(a.pop>0){a.pop=Math.max(0,a.pop-dt*1.6);g.scale.setScalar(1+Math.sin((1-a.pop)*Math.PI)*.3);}else g.scale.setScalar(1);
 if(a.busy>0){a.busy-=dt;if(a.busy<=0)play(a,'idle');}else{a.wait-=dt;const dx=a.tgt[0]-g.position.x,dz=a.tgt[1]-g.position.z,d=Math.hypot(dx,dz);
 if(d>.08&&a.wait<=0){play(a,'walk');const sp=1.1*dt;g.position.x+=dx/d*Math.min(d,sp);g.position.z+=dz/d*Math.min(d,sp);let da=Math.atan2(dx,dz)-g.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));g.rotation.y+=da*Math.min(1,dt*8);}
 else{play(a,'idle');let da=Math.atan2(camP.x-g.position.x,camP.z-g.position.z)-g.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));g.rotation.y+=da*Math.min(1,dt*4);if(a.wait<=0){a.tgt=spot();a.wait=3+Math.random()*6;}}}
-g.position.y=s.fly?1.3+Math.sin(T*2+a.m.u)*.15:0;
-if(!sh){const [x,y]=scr(g.position,s.h*1.25*g.scale.x+.3);tag(ti++,esc(s.name)+' <i>+'+fmt(daily(a.m))+'</i>',x,y);}});
+g.position.y=0;
+if(!sh){const [x,y]=scr(g.position,BASE[a.m.sp+':'+a.f].top*g.scale.x+.3);tag(ti++,esc(fm.name)+' <i>+'+fmt(daily(a.m))+'</i>',x,y);}});
 for(let i=ti;i<tagEl.length;i++)tagEl[i].style.display='none';
 clouds.forEach(c=>{c.position.x+=dt*.5;if(c.position.x>140)c.position.x=-140;});
-for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;if(f.t<0)continue;f.v.y-=13*dt;f.m.position.addScaledVector(f.v,dt);f.m.rotation.x+=dt*10;f.m.rotation.z+=dt*7;if(f.t>1.3){S.remove(f.m);fx.splice(i,1);}}
+for(let i=fx.length-1;i>=0;i--){const f=fx[i];if(f.ring){f.t+=dt;f.m.scale.setScalar(1+f.t*4);f.m.material.opacity=Math.max(0,1-f.t/.9);if(f.t>.9){S.remove(f.m);f.m.geometry.dispose();f.m.material.dispose();fx.splice(i,1);}continue;}f.t+=dt;if(f.t<0)continue;f.v.y-=13*dt;f.m.position.addScaledVector(f.v,dt);f.m.rotation.x+=dt*10;f.m.rotation.z+=dt*7;if(f.t>1.3){S.remove(f.m);fx.splice(i,1);}}
 shownBal+=(st.bal-shownBal)*Math.min(1,dt*6);if(Math.abs(st.bal-shownBal)<.00005)shownBal=st.bal;$('bal').textContent=shownBal>=1e6?(shownBal/1e6).toFixed(2)+'M SOL':fmt(shownBal);
 uiT+=dt;if(uiT>.2){uiT=0;$('pend').textContent=st.auto?'on':fmt(st.pend,st.pend<10?3:2);$('bCol').classList.toggle('ready',st.pend>=.0005&&!st.auto);paint();}
 saveT+=dt;if(saveT>5){saveT=0;save();}
@@ -315,7 +323,7 @@ R.render(S,C);requestAnimationFrame(step);}
 // boot
 (async()=>{try{prog(8,'Growing the meadow…');await loadNat(['CommonTree_1','CommonTree_3','CommonTree_5','Bush_Common_Flowers','Bush_Common','Rock_Medium_1','Rock_Medium_2','Flower_3_Group','Flower_4_Group','Grass_Common_Short','Grass_Wispy_Short','Mushroom_Common','Clover_1','Grass_Common_Tall','Grass_Wispy_Tall']);buildWorld();
 prog(20,'Waking up your creatures…');await loadMons();
-syncActors();rs();addEventListener('resize',rs);paint();prog(100);$('load').remove();step();window.__ready=1;window.__por=portraits;window.__live=LIVE;window.__dbg={get st(){return st},buy,monSheet,shopSheet,accountSheet,walletSheet,collect,reinvest,orbSheet};
+syncActors();rs();addEventListener('resize',rs);paint();prog(100);$('load').remove();step();window.__ready=1;window.__drawPortraits=drawPortraits;window.__live=LIVE;window.__dbg={get st(){return st},buy,monSheet,shopSheet,accountSheet,walletSheet,collect,reinvest,orbSheet};
 if(st.wallet&&st.wallet.kind!=='sol'&&st.wallet.kind!=='demo')st.wallet=null;renderGate();(async()=>{const w=st.wallet;if(!w||w.kind!=='sol')return;const L=solWallets(),x=L.find(x=>x.name===w.name)||L[0];if(!x){setWallet(null);return;}try{const r=await x.p.connect({onlyIfTrusted:true});const pk=(r&&r.publicKey)||x.p.publicKey;if(!pk)throw 0;prov=x.p;watch(prov);if(pk.toString()!==w.addr)setWallet(Object.assign({},w,{addr:pk.toString(),bal:null}));else if(LIVE)liveSync().catch(e=>console.log(e));readBal();}catch(e){setWallet(null);}})();setInterval(readBal,30000);if(gated()){}else if(!st.intro&&(location.hash!=='#test')){intro();}else if(st.pend>.0005)toast('Your creatures earned '+fmt(st.pend,2)+' while you were away');
 }catch(err){$('lt').textContent='Something went wrong loading the game.';console.log('ERR',err);window.__err=String(err&&err.stack||err);}})();
 }

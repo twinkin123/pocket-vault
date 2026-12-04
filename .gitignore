@@ -7,3 +7,8 @@ build/pocket_vault-keypair.json
 *.deploy-buffer.json
 .env
 .DS_Store
+
+# Paid creature art (Meshtint pack): rebuilt locally with tools/creatures, never published in the repo
+game/mon/
+game/por/
+tools/creatures/node_modules/

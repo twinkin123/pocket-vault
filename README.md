@@ -24,7 +24,10 @@ Other rules:
 
 - There is no deposit step and no team to pick.
 - A creature holds at most 32 stakes at once.
-- 21 kinds of creature in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
+- 7 creature lines in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
+- Each line has three forms. A creature evolves at 10x and 100x the price it was bought at.
+  Evolving is looks only: earnings depend on power, not form. The form follows the creature's
+  current power, so unlocking power can take it back to an earlier form.
 - Bronze, Silver and Gold are looks reached at 5, 25 and 100 SOL of power. They do not change earnings.
 - **Invites.** The inviter is owed 5% to 15% of each stake a friend makes, by its size. The friend gets the full power they paid for. The share is paid from the treasury into the inviter's Pocket when they claim it; if the treasury is short it pays what it has and the rest stays owed.
 - **Device key.** Inside a player's first wallet approval the game gives a key kept on their device permission to act for 7 days. That key can only reinvest and unlock, so those need no wallet popup (collect needs no signature from the player at all). It can never buy, power up or withdraw.
@@ -95,6 +98,21 @@ cargo test -p pocket_vault      # unit tests, and writes the layout the client c
 cargo-build-sbf                 # then copy target/deploy/pocket_vault.so to build/
 ```
 
+## Creature art (not in this repository)
+
+The creatures come from Meshtint's *Monsters Ultimate Pack 02 Cute Series*, a paid Unity
+Asset Store pack. Its files must not be shared in a public repository, so `game/mon/` and
+`game/por/` are left out of git. To rebuild them from your own copy of the pack:
+
+```
+cd tools/creatures && npm install
+python3 build.py <path to Monsters_Ultimate_Pack_02_Cute_Series.unitypackage>
+python3 portraits.py
+```
+
+That writes the models and textures into `game/mon/` and the pictures into `game/por/`. Check the pack's licence covers
+your use (a web game built outside Unity, and a game involving crypto) before launch.
+
 ## Deploying to a test network
 
 1. Make a new program keypair and put its address in `declare_id!` in
@@ -103,7 +121,7 @@ cargo-build-sbf                 # then copy target/deploy/pocket_vault.so to bui
    upgrade of it.)
 2. `node scripts/deploy.mjs --key <admin key file>` deploys `build/pocket_vault.so`.
 3. `node scripts/setup.mjs --program <PROGRAM_ID> --key <admin key file> --fund 1`
-   sets the rules, adds the 21 creatures, switches invites on and funds the
+   sets the rules, adds the 7 creatures, switches invites on and funds the
    rewards pool. Add `--dry` to see the plan without sending anything.
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.

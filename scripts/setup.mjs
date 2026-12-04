@@ -18,8 +18,9 @@ const arg = name => { const i = process.argv.indexOf('--' + name); return i < 0 
 const programId = arg('program'), dry = !!arg('dry'), rpc = arg('rpc') || 'https://api.devnet.solana.com', fund = Number(arg('fund') || 0);
 if (!programId || programId === true) { console.error('Missing --program <PROGRAM_ID>'); process.exit(1); }
 
-// Same order as the game's creature list: 6 Common, 7 Rare, 5 Epic, 3 Legendary.
-const PRICES_SOL = [...Array(6).fill(0.1), ...Array(7).fill(1), ...Array(5).fill(3), ...Array(3).fill(10)];
+// Same order as the game's creature list (SPECIES in game.js): Flower, Bomb (Common), Sunflower Fairy, Hermit Crab (Rare),
+// Wolf, Snake (Epic), Fire Dragon (Legendary).
+const PRICES_SOL = [0.1, 0.1, 1, 1, 3, 3, 10];
 // Daily rates for a team of 1, 2, 3 and 4, in hundredths of a percent.
 const PARAMS = { tiersBps: [50, 100, 150, 250] }; // daily rates. The 30-day lock and the 5% withdrawal fee are fixed in the program
 

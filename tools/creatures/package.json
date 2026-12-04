@@ -1,0 +1,8 @@
+{
+  "name": "pocket-vault-creature-tools",
+  "private": true,
+  "type": "module",
+  "description": "Turns the Meshtint Monsters Ultimate Pack 02 into the game's creature files. Run build.py.",
+  "dependencies": { "three": "0.160.0" },
+  "devDependencies": { "playwright": "^1.48.0" }
+}
