@@ -6,7 +6,7 @@
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
 const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
-const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd", "FeeConfig": "8f3492bbdb7b4c9b"};
+const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd"};
 export const LAMPORTS = 1_000_000_000;
 const INDEX_BASE = 2 ** 40; // where the program's rate index starts
 
