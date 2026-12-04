@@ -36,8 +36,8 @@ const save=()=>{st.mons.forEach(m=>{m.on=m.dep>0;});st.t=Date.now();try{localSto
 const counts=m=>m.dep>0&&m.dep>=(m.base!=null?m.base:PRICE[SP[m.sp].rar])-1e-9,rateCount=()=>Math.max(st.mons.filter(counts).length,st.mons.some(m=>m.dep>0)?1:0); // below the price it was bought at a creature still earns but does not count
 const TIER=[0,.005,.01,.015,.025],teamRate=(n=rateCount())=>TIER[Math.min(4,n)],daily=m=>m.on?m.dep*teamRate():0,totalDaily=()=>st.mons.reduce((s,m)=>s+daily(m),0);
 const lvOf=m=>Math.max(1,Math.floor(m.dep/priceOf(SP[m.sp])+1e-6));
-// Evolution: a creature changes form at 3x and 10x the price it was bought at. Looks only; earnings do not change.
-const EVO=[3,10],baseOf=m=>m.base!=null?m.base:priceOf(SP[m.sp]);
+// Evolution: a creature changes form at 5x and 20x the price it was bought at. Looks only; earnings do not change.
+const EVO=[5,20],baseOf=m=>m.base!=null?m.base:priceOf(SP[m.sp]);
 const formOf=m=>m.dep>=EVO[1]*baseOf(m)-1e-9?2:m.dep>=EVO[0]*baseOf(m)-1e-9?1:0,nextEvo=m=>{const f=formOf(m);return f<2?EVO[f]*baseOf(m):null;};
 const F=(id,f)=>{const x=SP[id].forms[f];return {file:x[0],name:x[1],h:x[2]};},monName=m=>F(m.sp,formOf(m)).name,por=(id,f=0)=>'por/'+SP[id].forms[f][0]+'.png';
 // Each buy or power-up is its own stake ("part") locked for HOLD days. `at` is when its lock started;

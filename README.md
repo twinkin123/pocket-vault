@@ -25,7 +25,7 @@ Other rules:
 - There is no deposit step and no team to pick.
 - A creature holds at most 32 stakes at once.
 - 7 creature lines in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
-- Each line has three forms. A creature evolves at 3x and 10x the price it was bought at.
+- Each line has three forms. A creature evolves at 5x and 20x the price it was bought at.
   Evolving is looks only: earnings depend on power, not form. The form follows the creature's
   current power, so unlocking power can take it back to an earlier form.
 - Bronze, Silver and Gold are looks reached at 5, 25 and 100 SOL of power. They do not change earnings.
