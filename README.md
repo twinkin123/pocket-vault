@@ -3,7 +3,33 @@
 This folder holds the game, the Solana program (the "smart contract"), and the
 code that connects them. Everything is priced and paid in SOL.
 
-## Status: live on devnet
+## The rules in this version
+
+This is what the program in `contracts/` and `build/` enforces, and what the
+game in `game/` plays (in demo mode and in live mode).
+
+| Action | What happens | Fee | Who signs |
+|---|---|---|---|
+| Buy / power up | SOL goes from the Pocket first, then the wallet, into the creature. Each payment is its own stake, locked 30 days from the moment it is made. A later payment never changes earlier dates. | none | wallet |
+| Earn | Every creature with power earns. Rate by how many creatures count: 0.5% / 1% / 1.5% / 2.5% a day for 1 / 2 / 3 / 4 or more. A creature counts while its power is at least what it was bought with. | | |
+| Collect | Earnings go into the Pocket. | none | anyone can trigger it |
+| Reinvest | Each stake's earnings are added to that same stake. No date changes. | none | wallet or device key |
+| Unlock | Every stake on a creature whose 30 days are up moves to the Pocket. It keeps earning until then. The creature is kept, even at zero. | none | wallet or device key |
+| Withdraw | Pocket to wallet. The only way SOL reaches the wallet. | 5% | wallet |
+
+There is no deposit step and no team to pick. A creature holds at most 32
+stakes at once. The device key (set up inside the player's first wallet
+approval, valid 7 days) can only reinvest and unlock; it can never move SOL to
+or from a wallet. Invites: 5% to 15% of each stake a friend makes, taken from
+that stake, claimed into the inviter's Pocket.
+
+**Devnet still runs the first build**, which has different rules and a
+different account layout. Its test creatures cannot be carried over: this
+version needs a fresh deployment (a new program address) on devnet, then
+`scripts/setup.mjs`. Sections further down that mention selling, moving value,
+the game balance or an active team describe that first build.
+
+## Status: first build live on devnet
 
 The program is deployed on Solana **devnet** (the test network; its SOL is free
 and worth nothing) and set up with the rules, the 21 creatures and a small

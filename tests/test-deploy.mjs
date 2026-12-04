@@ -34,11 +34,7 @@ let good = cfg.admin.equals(payer.publicKey) && cfg.tiersBps[3] === 250;
 // a player buys a creature, then the program is upgraded underneath them
 const P = payer.publicKey, warp = secs => { const k = svm.getClock(); k.unixTimestamp += BigInt(secs); k.slot += BigInt(Math.ceil(secs / 0.4)); svm.setClock(k); };
 await net.send([chain.ix.addSpecies(P, 0, 100_000_000), chain.ix.fundRewards(P, 1_000_000_000)], [payer]);
-// When rehearsing an upgrade from the build that is live on devnet (PV_OLD), talk to the old program the old way:
-// its `register` did not take the settings account.
-const legacy = !!process.env.PV_OLD, registerIx = chain.ix.register(P);
-if (legacy) registerIx.keys.splice(1, 1);
-await net.send([registerIx, chain.ix.deposit(P, 100_000_000), chain.ix.buy(P, 0)], [payer]);
+await net.send([chain.ix.register(P), chain.ix.buy(P, 0)], [payer]);
 await upgrade(net, { payer, programId: out.programId, bufferKeypair: web3.Keypair.generate(), bytes: newBytes, log: m => console.log('  ' + m) });
 // an older deployment needs its settings account widened once; on a current one this does nothing
 await net.send([chain.ix.migrateConfig(P)], [payer]);
@@ -48,8 +44,8 @@ good = good && cfg2.rateIndex && cfg2.rateIndex.every(x => x >= 2 ** 40) && cfg2
 console.log('settings after the upgrade: rate index', cfg2.rateIndex ? 'present' : 'MISSING', '| admin kept:', cfg2.admin.equals(P));
 warp(3 * 86400);
 const before = svm.getBalance(P.toBase58());
-await net.send([chain.ix.collect(P)], [payer]);
-const got = Number(svm.getBalance(P.toBase58()) - before) + 5000, cr = chain.decode.creature(svm.getAccount(chain.pdas.creature(P, 0).toBase58()).data);
-console.log('after the upgrade: creature still worth', cr.value / 1e9, 'SOL; 3 days away collected', got, 'lamports (3 days at 0.5% on 0.1 SOL = 1500000)');
+await net.send([chain.ix.collect(P, [0])], [payer]);
+const got = chain.decode.player(svm.getAccount(chain.pdas.player(P).toBase58()).data).balance, cr = chain.decode.creature(svm.getAccount(chain.pdas.creature(P, 0).toBase58()).data);
+console.log('after the upgrade: creature still worth', cr.value / 1e9, 'SOL; 3 days away collected into the Pocket', got, 'lamports (3 days at 0.5% on 0.1 SOL = 1500000)');
 good = good && cr.value === 100_000_000 && got === 1_500_000;
 console.log(good ? 'DEPLOY TEST PASSED' : 'DEPLOY TEST FAILED'); process.exit(good ? 0 : 1);

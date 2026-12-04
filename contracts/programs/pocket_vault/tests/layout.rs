@@ -2,7 +2,7 @@
 //! names and sample data, so the JavaScript client can be checked against them.
 use anchor_lang::prelude::*;
 use anchor_lang::{AccountSerialize, Discriminator, InstructionData};
-use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefConfig, RefInfo, FeeConfig};
+use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefConfig, RefInfo, FeeConfig, Lot};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{:02x}", x)).collect()
@@ -22,17 +22,14 @@ fn dump_layout() {
     disc!("ix.add_species", ix::AddSpecies);
     disc!("ix.update_species", ix::UpdateSpecies);
     disc!("ix.register", ix::Register);
-    disc!("ix.deposit", ix::Deposit);
     disc!("ix.withdraw", ix::Withdraw);
     disc!("ix.start_session", ix::StartSession);
     disc!("ix.end_session", ix::EndSession);
     disc!("ix.buy", ix::Buy);
     disc!("ix.add_value", ix::AddValue);
-    disc!("ix.set_active", ix::SetActive);
     disc!("ix.collect", ix::Collect);
     disc!("ix.reinvest", ix::Reinvest);
-    disc!("ix.move_value", ix::MoveValue);
-    disc!("ix.sell", ix::Sell);
+    disc!("ix.unlock", ix::Unlock);
     disc!("ix.fund_rewards", ix::FundRewards);
     disc!("ix.withdraw_fees", ix::WithdrawFees);
     disc!("ix.pay_promoter", ix::PayPromoter);
@@ -52,13 +49,10 @@ fn dump_layout() {
     let init = ix::Initialize { tiers_bps: [50, 100, 150, 250], hold_secs: 2_592_000, sell_fee_bps: 500, move_fee_bps: 500 };
     out.push(format!("\"data.initialize\":\"{}\"", hex(&init.data())));
     out.push(format!("\"data.add_species\":\"{}\"", hex(&ix::AddSpecies { id: 7, price: 1_000_000_000 }.data())));
-    out.push(format!("\"data.add_value\":\"{}\"", hex(&ix::AddValue { amount: 123_456_789_012 }.data())));
-    out.push(format!("\"data.set_active\":\"{}\"", hex(&ix::SetActive { active: true }.data())));
-    out.push(format!("\"data.move_value\":\"{}\"", hex(&ix::MoveValue { amount: 3_000_000_000 }.data())));
-    out.push(format!("\"data.deposit\":\"{}\"", hex(&ix::Deposit { amount: 2_500_000_000 }.data())));
+    out.push(format!("\"data.add_value\":\"{}\"", hex(&ix::AddValue { amount: 123_456_789_012, from_pocket: 456_789 }.data())));
     out.push(format!("\"data.withdraw\":\"{}\"", hex(&ix::Withdraw { amount: 7 }.data())));
     out.push(format!("\"data.start_session\":\"{}\"", hex(&ix::StartSession { session_key: Pubkey::new_from_array([9u8; 32]), duration_secs: 604_800 }.data())));
-    out.push(format!("\"data.buy\":\"{}\"", hex(&ix::Buy {}.data())));
+    out.push(format!("\"data.buy\":\"{}\"", hex(&ix::Buy { from_pocket: 250_000_000 }.data())));
 
     let k = Pubkey::new_from_array([7u8; 32]);
     let mut b = vec![];
@@ -69,11 +63,11 @@ fn dump_layout() {
     Species { id: 12, price: 3_000_000_000, on_sale: true, bump: 250 }.try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Species\":\"{}\"", hex(&b)));
     let mut b = vec![];
-    Player { owner: k, kinds_owned: 8, active_count: 4, active_value: 14_100_000_000, pending: 352_500_000, index_mark: 1_800_000_000, total_earned: 99, balance: 2_500_000_000, session_key: Pubkey::new_from_array([9u8; 32]), session_expires: 1_800_604_800, bump: 249 }
+    Player { owner: k, kinds_owned: 8, active_count: 4, active_value: 14_100_000_000, acc: 352_500_000, index_mark: 1_800_000_000, total_earned: 99, balance: 2_500_000_000, session_key: Pubkey::new_from_array([9u8; 32]), session_expires: 1_800_604_800, bump: 249 }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Player\":\"{}\"", hex(&b)));
     let mut b = vec![];
-    Creature { owner: k, species: 12, base_price: 3_000_000_000, value: 6_000_000_000, active: true, last_added: 1_799_000_000, bump: 248 }
+    Creature { owner: k, species: 12, base_price: 3_000_000_000, value: 6_000_000_000, active: true, carry: 77, bump: 248, lots: vec![Lot { amount: 3_000_000_000, pending: 11, snap: 500, start: 1_799_000_000 }, Lot { amount: 3_000_000_000, pending: 22, snap: 900, start: 1_799_500_000 }] }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Creature\":\"{}\"", hex(&b)));
     let mut b = vec![];
