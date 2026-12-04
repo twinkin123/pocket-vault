@@ -11,8 +11,4 @@ export const CONFIG = Object.assign({
   programId: '8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6',
   rpcUrl: 'https://api.devnet.solana.com',
   network: 'devnet',
-  // launchDate: the day the game opened, shown on the stats bar, like 'December 3 2026'. Leave empty before launch.
-  launchDate: '',
-  // version: shown on the stats bar.
-  version: 'v0.5.0',
 }, globalThis.__PV_CONFIG || {});

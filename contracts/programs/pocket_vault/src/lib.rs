@@ -11,18 +11,10 @@
 //!   rewards  : the pool that earnings are paid from. Anyone can fund it.
 //!   treasury : the 5% sell and move fees. Only the admin can withdraw it.
 //!
-//! Earnings build up at the daily rate until the player collects or reinvests;
-//! there is no cap. Earnings are only ever paid from `rewards`. If that pool is empty, players
+//! Earnings are only ever paid from `rewards`. If that pool is empty, players
 //! keep what they are owed as `pending`, but nothing is paid until it is funded.
 //! The program never pays one player's earnings out of another player's
 //! principal.
-//!
-//! Referrals. A player who was invited pays a disclosed share of each stake
-//! (5% to 15%, by the size of that stake) to the player who invited them.
-//! The share comes out of the invited player's own stake, so their creature
-//! starts at the rest. It is held on the inviter's referral record until the
-//! inviter claims it. It never comes from the vault or the rewards pool, so
-//! every creature stays fully backed. One level only.
 //!
 //! Game balance and sessions. A player keeps SOL for buying in a game balance
 //! (held on their own player account). With one wallet approval they can give
@@ -39,7 +31,6 @@ declare_id!("8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6");
 /// Hard limits that the admin cannot go past.
 pub const MAX_RATE_BPS: u16 = 250; // 2.5% a day
 pub const MAX_FEE_BPS: u16 = 1_000; // 10%
-pub const MAX_REF_BPS: u16 = 1_500; // a referral share can never be more than 15% of a stake
 pub const MAX_HOLD_SECS: i64 = 365 * 86_400;
 pub const TEAM_SIZE: usize = 4;
 /// A device permission can last at most this long before the wallet must approve again.
@@ -76,29 +67,21 @@ pub mod math {
         (active_value as u128 * rate as u128 / BPS) as u64
     }
 
-    /// New pending amount after `elapsed` seconds. Earnings build up at the
-    /// daily rate for as long as the player is away. There is no cap: nothing
-    /// is lost by collecting late.
+    /// New pending amount after `elapsed` seconds. Creatures hold at most one
+    /// day of earnings, so pending stops growing at `one_day`.
     pub fn accrue(pending: u64, active_value: u64, rate: u16, elapsed: i64) -> u64 {
         if elapsed <= 0 || rate == 0 || active_value == 0 {
             return pending;
         }
-        // 100 years is far beyond any real gap and keeps the multiplication
-        // inside u128 for any input.
-        let secs = (elapsed as u128).min(100 * 365 * DAY);
-        let earned = active_value as u128 * rate as u128 * secs / (BPS * DAY);
-        (pending as u128 + earned).min(u64::MAX as u128) as u64
-    }
-
-    /// The referral share, in basis points, for one stake of `amount`.
-    /// Below `min_stake` nothing is paid. `bounds` are the tops of the first
-    /// four tiers: a stake above a bound moves to the next rate.
-    pub fn ref_bps(amount: u64, min_stake: u64, bounds: &[u64; 4], bps: &[u16; 5]) -> u16 {
-        if amount < min_stake {
-            return 0;
+        let cap = one_day(active_value, rate) as u128;
+        if pending as u128 >= cap {
+            return pending;
         }
-        let tier = bounds.iter().filter(|b| amount > **b).count();
-        bps[tier]
+        // Pending stops at one day, so time past one day adds nothing. Clamping
+        // here also keeps the multiplication inside u128 for any input.
+        let secs = (elapsed as u128).min(DAY);
+        let earned = active_value as u128 * rate as u128 * secs / (BPS * DAY);
+        (pending as u128 + earned).min(cap) as u64
     }
 
     /// A device permission works only before its end time.
@@ -260,52 +243,8 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Admin: set (or change) the referral rates. `bounds` and `min_stake` are
-    /// in lamports. Changes apply to stakes made afterwards.
-    pub fn set_referral(ctx: Context<SetReferral>, min_stake: u64, bounds: [u64; 4], bps: [u16; 5]) -> Result<()> {
-        require!(bps.iter().all(|b| *b <= MAX_REF_BPS), VaultError::BadReferral);
-        require!(bounds.windows(2).all(|w| w[0] < w[1]) && min_stake <= bounds[0], VaultError::BadReferral);
-        let r = &mut ctx.accounts.ref_config;
-        r.min_stake = min_stake;
-        r.bounds = bounds;
-        r.bps = bps;
-        r.bump = ctx.bumps.ref_config;
-        Ok(())
-    }
-
-    /// Open a player's referral record. Needed to invite others, and it is
-    /// where a player records who invited them. The inviter can only be named
-    /// here, once, and can never be the player themselves.
-    pub fn open_referrals(ctx: Context<OpenReferrals>, referrer: Pubkey) -> Result<()> {
-        let me = &mut ctx.accounts.ref_info;
-        me.owner = ctx.accounts.owner.key();
-        me.referrer = referrer;
-        me.pending = 0;
-        me.total = 0;
-        me.friends = 0;
-        me.bump = ctx.bumps.ref_info;
-        if referrer != Pubkey::default() {
-            require!(referrer != me.owner, VaultError::BadReferral);
-            let theirs = ctx.accounts.referrer_ref.as_mut().ok_or(VaultError::ReferralMissing)?;
-            require!(theirs.owner == referrer, VaultError::ReferralMissing);
-            theirs.friends = theirs.friends.saturating_add(1);
-        }
-        Ok(())
-    }
-
-    /// Send a player's unclaimed referral earnings to their wallet. Anyone may
-    /// send this; the SOL can only go to the owner's wallet.
-    pub fn claim_referral(ctx: Context<ClaimReferral>) -> Result<()> {
-        let r = &mut ctx.accounts.ref_info;
-        let pay = r.pending;
-        require!(pay > 0, VaultError::NothingToCollect);
-        r.pending = 0;
-        move_lamports(&r.to_account_info(), &ctx.accounts.owner.to_account_info(), pay)
-    }
-
-    /// Buy a creature. The price comes out of the game balance. If the player
-    /// was invited, the inviter's share comes off first; the rest goes into the
-    /// vault and becomes the creature's value.
+    /// Buy a creature. The price comes out of the game balance, goes into the
+    /// vault and becomes its value.
     /// It joins the team straight away if there is a free spot.
     pub fn buy(ctx: Context<Buy>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
@@ -318,8 +257,6 @@ pub mod pocket_vault {
         let player = &mut ctx.accounts.player;
         player.check_authority(&ctx.accounts.authority.key(), now)?;
         player.spend(price)?;
-        let cut = referral_cut(price, &player.to_account_info(), &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
-        let price = price - cut; // what becomes the creature's value
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), price)?;
         player.accrue(cfg, now);
         player.kinds_owned = player.kinds_owned.checked_add(1).ok_or(VaultError::Overflow)?;
@@ -350,8 +287,6 @@ pub mod pocket_vault {
         let player = &mut ctx.accounts.player;
         player.check_authority(&ctx.accounts.authority.key(), now)?;
         player.spend(amount)?;
-        let cut = referral_cut(amount, &player.to_account_info(), &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
-        let amount = amount - cut; // what is added to the creature's value
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
         player.accrue(cfg, now);
         let c = &mut ctx.accounts.creature;
@@ -597,39 +532,6 @@ fn send_out<'info>(
     )
 }
 
-/// If the player was invited, takes the inviter's share of this stake out of
-/// the player's account, credits it to the inviter's referral record and
-/// returns it. Returns 0 for a player nobody invited.
-fn referral_cut<'info>(
-    amount: u64,
-    player_ai: &AccountInfo<'info>,
-    player_owner: &Pubkey,
-    my_ref: &UncheckedAccount<'info>,
-    ref_config: &Option<Account<'info, RefConfig>>,
-    referrer_ref: &mut Option<Account<'info, RefInfo>>,
-) -> Result<u64> {
-    // `my_ref` is at a fixed address for this player, so it cannot be left out
-    // or swapped. No record there means nobody invited them.
-    if my_ref.data_is_empty() || *my_ref.owner != crate::ID {
-        return Ok(0);
-    }
-    let me = RefInfo::try_deserialize(&mut &my_ref.try_borrow_data()?[..])?;
-    require!(me.owner == *player_owner, VaultError::ReferralMissing);
-    if me.referrer == Pubkey::default() {
-        return Ok(0);
-    }
-    let cfg = ref_config.as_ref().ok_or(VaultError::ReferralMissing)?;
-    let theirs = referrer_ref.as_mut().ok_or(VaultError::ReferralMissing)?;
-    require!(theirs.owner == me.referrer, VaultError::ReferralMissing);
-    let cut = math::fee(amount, math::ref_bps(amount, cfg.min_stake, &cfg.bounds, &cfg.bps));
-    if cut > 0 {
-        theirs.pending = add(theirs.pending, cut)?;
-        theirs.total = add(theirs.total, cut)?;
-        move_lamports(player_ai, &theirs.to_account_info(), cut)?;
-    }
-    Ok(cut)
-}
-
 /// Lamports straight from an account this program owns to any other account.
 fn move_lamports(from: &AccountInfo, to: &AccountInfo, lamports: u64) -> Result<()> {
     let f = from.lamports().checked_sub(lamports).ok_or_else(|| error!(VaultError::Overflow))?;
@@ -701,35 +603,6 @@ pub struct Player {
     /// A key on the player's device that may play until `session_expires`.
     pub session_key: Pubkey,
     pub session_expires: i64,
-    pub bump: u8,
-}
-
-/// The referral rates, set by the admin.
-#[account]
-#[derive(InitSpace)]
-pub struct RefConfig {
-    /// Stakes smaller than this pay no referral share.
-    pub min_stake: u64,
-    /// Tops of the first four tiers, in lamports.
-    pub bounds: [u64; 4],
-    /// The share for each of the five tiers, in basis points.
-    pub bps: [u16; 5],
-    pub bump: u8,
-}
-
-/// One per player who invites others or was invited.
-#[account]
-#[derive(InitSpace)]
-pub struct RefInfo {
-    pub owner: Pubkey,
-    /// Who invited this player. All zeros if nobody did.
-    pub referrer: Pubkey,
-    /// Referral earnings waiting to be claimed. Held on this account.
-    pub pending: u64,
-    /// Everything ever earned from referrals.
-    pub total: u64,
-    /// How many players named this one as their inviter.
-    pub friends: u32,
     pub bump: u8,
 }
 
@@ -858,40 +731,6 @@ pub struct EndSession<'info> {
     pub player: Account<'info, Player>,
 }
 
-#[derive(Accounts)]
-pub struct SetReferral<'info> {
-    #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
-    pub config: Account<'info, Config>,
-    #[account(init_if_needed, payer = admin, space = 8 + RefConfig::INIT_SPACE, seeds = [b"refcfg"], bump)]
-    pub ref_config: Account<'info, RefConfig>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct OpenReferrals<'info> {
-    #[account(mut)]
-    pub owner: Signer<'info>,
-    #[account(init, payer = owner, space = 8 + RefInfo::INIT_SPACE, seeds = [b"ref", owner.key().as_ref()], bump)]
-    pub ref_info: Account<'info, RefInfo>,
-    /// Referrals open only once the admin has set the rates.
-    #[account(seeds = [b"refcfg"], bump = ref_config.bump)]
-    pub ref_config: Account<'info, RefConfig>,
-    /// The inviter's record, when one is named.
-    #[account(mut)]
-    pub referrer_ref: Option<Account<'info, RefInfo>>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct ClaimReferral<'info> {
-    #[account(mut)]
-    pub owner: SystemAccount<'info>,
-    #[account(mut, seeds = [b"ref", owner.key().as_ref()], bump = ref_info.bump, has_one = owner)]
-    pub ref_info: Account<'info, RefInfo>,
-}
-
 /// In the structs below `authority` is whoever signs: the owner's wallet, or
 /// the device key while its permission lasts. `owner` is the player's wallet.
 #[derive(Accounts)]
@@ -913,14 +752,6 @@ pub struct Buy<'info> {
     #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
     pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
-    /// The buyer's referral record. Its address is fixed, so it cannot be
-    /// left out. It is empty if nobody invited them.
-    /// CHECK: the address is checked by the seeds; the contents are read by hand.
-    #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
-    pub my_ref: UncheckedAccount<'info>,
-    pub ref_config: Option<Account<'info, RefConfig>>,
-    #[account(mut)]
-    pub referrer_ref: Option<Account<'info, RefInfo>>,
 }
 
 #[derive(Accounts)]
@@ -935,14 +766,6 @@ pub struct AddValue<'info> {
     pub creature: Account<'info, Creature>,
     #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
     pub vault: SystemAccount<'info>,
-    /// The buyer's referral record. Its address is fixed, so it cannot be
-    /// left out. It is empty if nobody invited them.
-    /// CHECK: the address is checked by the seeds; the contents are read by hand.
-    #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
-    pub my_ref: UncheckedAccount<'info>,
-    pub ref_config: Option<Account<'info, RefConfig>>,
-    #[account(mut)]
-    pub referrer_ref: Option<Account<'info, RefInfo>>,
 }
 
 #[derive(Accounts)]
@@ -1093,10 +916,6 @@ pub enum VaultError {
     NotEnoughBalance,
     #[msg("Permission length must be between one second and 7 days")]
     BadSession,
-    #[msg("Referral rates must be 15% or less, with tiers in rising order")]
-    BadReferral,
-    #[msg("The referral accounts for this player are missing or wrong")]
-    ReferralMissing,
 }
 
 // ---------------------------------------------------------------- tests
@@ -1139,21 +958,20 @@ mod tests {
     }
 
     #[test]
-    fn accrual_is_linear_and_never_stops() {
+    fn accrual_is_linear_then_stops_at_one_day() {
         let v = 1_000 * SOL;
         assert_eq!(accrue(0, v, 100, 0), 0);
         assert_eq!(accrue(0, v, 100, 43_200), 5 * SOL); // half a day
         assert_eq!(accrue(0, v, 100, 86_400), 10 * SOL); // one day
-        assert_eq!(accrue(0, v, 100, 10 * 86_400), 100 * SOL); // ten days away: ten days of earnings
+        assert_eq!(accrue(0, v, 100, 10 * 86_400), 10 * SOL); // capped
         assert_eq!(accrue(4 * SOL, v, 100, 43_200), 9 * SOL);
-        assert_eq!(accrue(95 * SOL, v, 100, 86_400), 105 * SOL);
-        // 2.5% a day on 14.1 SOL for 30 days
-        assert_eq!(accrue(0, 14_100_000_000, 250, 30 * 86_400), 30 * 352_500_000);
+        assert_eq!(accrue(9 * SOL, v, 100, 43_200), 10 * SOL);
     }
 
     #[test]
     fn accrual_never_reduces_pending() {
-        assert_eq!(accrue(10 * SOL, 100 * SOL, 50, 86_400), 10 * SOL + SOL / 2);
+        // Team shrank, so the cap is now below what is already pending.
+        assert_eq!(accrue(10 * SOL, 100 * SOL, 50, 86_400), 10 * SOL);
         assert_eq!(accrue(7, 0, 250, 86_400), 7);
         assert_eq!(accrue(7, 100, 0, 86_400), 7);
         assert_eq!(accrue(7, 100, 250, -5), 7);
@@ -1161,26 +979,9 @@ mod tests {
 
     #[test]
     fn accrual_does_not_overflow_on_huge_values() {
-        // Absurd inputs must not panic; the result just stops at the largest number.
-        assert_eq!(accrue(0, u64::MAX, 250, i64::MAX), u64::MAX);
-        assert_eq!(accrue(u64::MAX, u64::MAX / 2, 250, 86_400), u64::MAX);
-    }
-
-    #[test]
-    fn referral_share_rises_with_the_stake() {
-        // tiers: up to 65 SOL 5%, up to 130 7%, up to 650 8%, up to 1300 10%, above 15%
-        let b = [65 * SOL, 130 * SOL, 650 * SOL, 1_300 * SOL];
-        let r = [500, 700, 800, 1_000, 1_500];
-        let min = SOL / 10;
-        assert_eq!(ref_bps(min - 1, min, &b, &r), 0); // too small to count
-        assert_eq!(ref_bps(min, min, &b, &r), 500);
-        assert_eq!(ref_bps(65 * SOL, min, &b, &r), 500); // the top of a tier still pays that tier
-        assert_eq!(ref_bps(65 * SOL + 1, min, &b, &r), 700);
-        assert_eq!(ref_bps(130 * SOL + 1, min, &b, &r), 800);
-        assert_eq!(ref_bps(650 * SOL + 1, min, &b, &r), 1_000);
-        assert_eq!(ref_bps(1_300 * SOL + 1, min, &b, &r), 1_500);
-        assert_eq!(ref_bps(u64::MAX, min, &b, &r), 1_500);
-        assert_eq!(fee(100 * SOL, ref_bps(100 * SOL, min, &b, &r)), 7 * SOL);
+        let v = u64::MAX / 2;
+        let got = accrue(0, v, 250, i64::MAX / 4);
+        assert_eq!(got, one_day(v, 250));
     }
 
     #[test]
