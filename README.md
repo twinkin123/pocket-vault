@@ -262,6 +262,21 @@ node scripts/setup.mjs --program <PROGRAM_ID> --dry     # shows the plan, sends 
 node scripts/setup.mjs --program <PROGRAM_ID> --key ~/.config/solana/id.json --fund 1
 ```
 
+### Paying a promoter
+
+To pay a promoter a set fee (say 3 SOL for a video) from the contract:
+
+```
+node scripts/pay-promoter.mjs --program <PROGRAM_ID> --key <admin key file> --to <promoter wallet> --sol 3 --dry
+node scripts/pay-promoter.mjs --program <PROGRAM_ID> --key <admin key file> --to <promoter wallet> --sol 3
+```
+
+The fee is paid from the treasury, which holds the game's collected 5% fees.
+If the treasury is short, add `--topup` and the shortfall is first moved into
+it from the admin wallet, in the same transaction. This function cannot touch
+the vault, the rewards pool or any player's balance. Each payment is recorded
+on chain (`PromoterPaid`: wallet and amount).
+
 The last command:
 
 - opens the three money accounts and sets the rules (rates of 0.5%, 1%, 1.5%

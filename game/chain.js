@@ -5,7 +5,7 @@
 //
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
-const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "deposit": "f223c68952e1f2b6", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "set_active": "1d10e18426d8ce21", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "move_value": "1e9644c86a847c39", "sell": "33e685a4017f83ad", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
+const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "deposit": "f223c68952e1f2b6", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "set_active": "1d10e18426d8ce21", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "move_value": "1e9644c86a847c39", "sell": "33e685a4017f83ad", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
 const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd"};
 export const LAMPORTS = 1_000_000_000;
 
@@ -113,6 +113,9 @@ export function makeChain(web3, cfg) {
       [W(funder, true), R(pdas.config()), W(pdas.rewards()), R(SYS)], u64(lamports)),
     withdrawFees: (admin, lamports) => make('withdraw_fees',
       [W(admin, true), R(pdas.config()), W(pdas.treasury()), R(SYS)], u64(lamports)),
+    // Admin: pay a promoter a set fee from the treasury (collected fees) to their wallet.
+    payPromoter: (admin, promoter, lamports) => make('pay_promoter',
+      [W(admin, true), R(pdas.config()), W(pdas.treasury()), W(promoter), R(SYS)], u64(lamports)),
   };
 
   const check = (r, name) => { if (r.tag() !== ACCT[name]) throw new Error('Not a ' + name + ' account'); };

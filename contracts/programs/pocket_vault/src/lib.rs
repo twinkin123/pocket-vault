@@ -548,6 +548,35 @@ pub mod pocket_vault {
             )?;
         Ok(())
     }
+
+    /// Admin: pay a promoter a set fee, straight from the treasury to the
+    /// promoter's wallet. The money can only come from collected fees (plus
+    /// anything the admin has sent to the treasury), never from the vault,
+    /// the rewards pool or a player's balance.
+    pub fn pay_promoter(ctx: Context<PayPromoter>, amount: u64) -> Result<()> {
+        require!(amount > 0, VaultError::ZeroAmount);
+        let cfg = &ctx.accounts.config;
+        require!(
+            amount <= spendable(&ctx.accounts.treasury, cfg.rent_min),
+            VaultError::NotEnoughFees
+        );
+        send_out(
+            &ctx.accounts.system_program,
+            &ctx.accounts.treasury,
+            ctx.accounts.promoter.to_account_info(),
+            amount,
+            &[b"treasury", &[cfg.treasury_bump]],
+        )?;
+        emit!(PromoterPaid { promoter: ctx.accounts.promoter.key(), amount });
+        Ok(())
+    }
+}
+
+/// Written to the transaction log each time a promoter is paid.
+#[event]
+pub struct PromoterPaid {
+    pub promoter: Pubkey,
+    pub amount: u64,
 }
 
 fn check_params(tiers: &[u16; 4], hold_secs: i64, sell_fee: u16, move_fee: u16) -> Result<()> {
@@ -1041,6 +1070,20 @@ pub struct WithdrawFees<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct PayPromoter<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
+    pub treasury: SystemAccount<'info>,
+    /// The wallet being paid. Any system wallet.
+    #[account(mut)]
+    pub promoter: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 

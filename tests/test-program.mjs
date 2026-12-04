@@ -141,6 +141,24 @@ const left = lamports(D); before = lamports(O);
 ok('device ends its permission and sends its fee SOL back', send([ix.endSession(O, D), ix.fund(D, O, left - 5000)], [device]) === null && lamports(D) === 0 && lamports(O) - before === left - 5000);
 ok('  after that the device key is refused (6017)', (svm.airdrop(D.toBase58(), BigInt(SOL)), send([ix.setActive(O, 0, false, D)], [device])) === 6017);
 
+// ---- admin pays a promoter a set fee, from the treasury only
+{
+  const promoter = web3.Keypair.generate().publicKey, T = chain.pdas.treasury();
+  const avail = lamports(T) - config().rentMin, fee = Math.floor(avail / 4);
+  const vaultBefore = lamports(chain.pdas.vault()), rewardsBefore = lamports(chain.pdas.rewards());
+  ok('there are fees to pay a promoter from', fee > 0, String(avail));
+  ok('a stranger cannot pay a promoter', send([ix.payPromoter(stranger.publicKey, stranger.publicKey, 1)], [stranger]) !== null);
+  ok('admin cannot pay a promoter nothing (6000-range)', send([ix.payPromoter(admin.publicKey, promoter, 0)], [admin]) !== null);
+  ok('admin cannot pay a promoter more than the treasury holds (6016)', send([ix.payPromoter(admin.publicKey, promoter, avail + 1)], [admin]) === 6016);
+  ok('admin pays a promoter', send([ix.payPromoter(admin.publicKey, promoter, fee)], [admin]) === null);
+  ok('  the promoter\'s wallet received exactly the fee', lamports(promoter) === fee, String(lamports(promoter)));
+  ok('  it came out of the treasury', lamports(T) - config().rentMin === avail - fee);
+  ok('  the vault and rewards pool did not move', lamports(chain.pdas.vault()) === vaultBefore && lamports(chain.pdas.rewards()) === rewardsBefore);
+  // the admin can top the treasury up with their own SOL and pay from that
+  ok('admin tops up the treasury and pays a 3 SOL fee', send([web3.SystemProgram.transfer({ fromPubkey: admin.publicKey, toPubkey: T, lamports: 3 * SOL }), ix.payPromoter(admin.publicKey, promoter, 3 * SOL)], [admin]) === null && lamports(promoter) === fee + 3 * SOL);
+  ok('  the vault and rewards pool still did not move', lamports(chain.pdas.vault()) === vaultBefore && lamports(chain.pdas.rewards()) === rewardsBefore);
+}
+
 // ---- admin can take fees, and only fees
 const fees = lamports(chain.pdas.treasury()) - config().rentMin;
 ok('admin withdraws the fees', send([ix.withdrawFees(admin.publicKey, fees)], [admin]) === null);
