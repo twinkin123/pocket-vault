@@ -41,7 +41,7 @@ Three accounts that only the program can sign for:
 |---|---|---|
 | `vault` | Everything staked. Always equals the sum of all stakes. | Only `unlock`, into that player's Pocket. No admin function. |
 | `rewards` | The pool earnings are paid from. Anyone can fund it. | Only `collect` and `reinvest`. If it is empty, earnings wait; they are never paid from the vault. |
-| `treasury` | Every withdrawal fee, and anything the admin adds. | Referral claims, promoter payments and the admin's fee withdrawals. |
+| `treasury` | Every withdrawal fee, and anything the admin adds. | Referral claims and the admin's fee withdrawals. |
 
 A player's Pocket is held on their own player account.
 
@@ -53,7 +53,7 @@ One admin wallet, set at `initialize`:
 - `set_paused`: pause buying and powering up. Collecting, reinvesting, unlocking and withdrawing are never paused.
 - `add_species` / `update_species`: the shop and its prices.
 - `set_referral`: the invite share table (at most 15%).
-- `withdraw_fees` / `pay_promoter`: take SOL out of the treasury, to the admin or to a named wallet.
+- `withdraw_fees`: take SOL out of the treasury to the admin wallet (to pay a promoter, withdraw it and send it on).
 
 The admin cannot take from the vault, the rewards pool or any player's Pocket.
 The 30-day lock and the 5% withdrawal fee are constants in the program
@@ -69,7 +69,7 @@ behind a multisig or a timelock, or be given up.
 game/        the game: index.html, game.js (rules and screens), chain.js (talks to the program), config.js
 contracts/   the Solana program (Anchor 1.2.2): programs/pocket_vault/src/lib.rs
 build/       the built program, pocket_vault.so
-scripts/     admin tools: deploy, setup, pay-promoter, smoke
+scripts/     admin tools: deploy, setup, smoke
 tests/       client checks, program tests and a deploy rehearsal
 ```
 
@@ -128,11 +128,6 @@ your use (a web game built outside Unity, and a game involving crypto) before la
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.
 
-Admin tool afterwards:
-
-```
-node scripts/pay-promoter.mjs   --program <ID> --key <admin key> --to <address> --sol 3 [--topup]
-```
 
 Key files are never committed (see `.gitignore`). Keep the admin key private.
 

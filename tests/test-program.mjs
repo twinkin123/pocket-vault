@@ -258,13 +258,11 @@ invariants('after the pool ran dry');
 }
 invariants('after referrals');
 
-// ---- admin money: fees and promoter payments, from the treasury only
+// ---- admin money: fees, from the treasury only
 {
-  const promoter = web3.Keypair.generate().publicKey, T = P.treasury();
+  const T = P.treasury();
   const avail = lamports(T) - config().rentMin, vault = lamports(P.vault()), rewards = lamports(P.rewards());
-  ok('a stranger cannot take the fees or pay a promoter', send([ix.withdrawFees(stranger.publicKey, 1)], [stranger]) !== null && send([ix.payPromoter(stranger.publicKey, stranger.publicKey, 1)], [stranger]) !== null);
-  ok('admin cannot pay a promoter more than the treasury holds (6016)', send([ix.payPromoter(A, promoter, avail + 1)], [admin]) === 6016);
-  ok('admin tops up the treasury and pays a 3 SOL promoter fee', send([web3.SystemProgram.transfer({ fromPubkey: A, toPubkey: T, lamports: 3 * SOL }), ix.payPromoter(A, promoter, 3 * SOL)], [admin]) === null && lamports(promoter) === 3 * SOL);
+  ok('a stranger cannot take the fees', send([ix.withdrawFees(stranger.publicKey, 1)], [stranger]) !== null);
   ok('admin withdraws the fees, and cannot take more (6016)', send([ix.withdrawFees(A, avail)], [admin]) === null && send([ix.withdrawFees(A, 1)], [admin]) === 6016);
   ok('  the vault and the rewards pool did not move', lamports(P.vault()) === vault && lamports(P.rewards()) === rewards);
 }

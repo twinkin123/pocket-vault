@@ -73,7 +73,6 @@ const cases = {
   // signed by the owner's own wallet: authority defaults to the owner
   FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
-  PayPromoter: [chain.ix.payPromoter(admin, owner, 5), { admin, promoter: owner }],
 };
 const fixed = { config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
 for (const [nameRaw, [ix, named]] of Object.entries(cases)) {

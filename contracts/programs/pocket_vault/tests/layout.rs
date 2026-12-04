@@ -32,7 +32,6 @@ fn dump_layout() {
     disc!("ix.unlock", ix::Unlock);
     disc!("ix.fund_rewards", ix::FundRewards);
     disc!("ix.withdraw_fees", ix::WithdrawFees);
-    disc!("ix.pay_promoter", ix::PayPromoter);
     disc!("acct.Config", Config);
     disc!("acct.Species", Species);
     disc!("acct.Player", Player);
