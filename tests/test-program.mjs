@@ -50,7 +50,7 @@ function invariants(label, ids) {
 // ---- setup, as scripts/setup.mjs does it
 ok('initialize', send([ix.initialize(admin.publicKey, { tiersBps: [50, 100, 150, 250], holdSecs: 30 * DAY, sellFeeBps: 500, moveFeeBps: 500 })], [admin]) === null);
 ok('a second initialize is refused', send([ix.initialize(stranger.publicKey, { tiersBps: [50, 100, 150, 250], holdSecs: 0, sellFeeBps: 0, moveFeeBps: 0 })], [stranger]) !== null);
-ok('add creatures 0, 1, 6 and 13 to the shop', send([ix.addSpecies(admin.publicKey, 0, 0.1 * SOL), ix.addSpecies(admin.publicKey, 1, 0.1 * SOL), ix.addSpecies(admin.publicKey, 6, SOL), ix.addSpecies(admin.publicKey, 13, 3 * SOL)], [admin]) === null);
+ok('add creatures 0, 1, 2, 3, 6 and 13 to the shop', send([ix.addSpecies(admin.publicKey, 0, 0.1 * SOL), ix.addSpecies(admin.publicKey, 1, 0.1 * SOL), ix.addSpecies(admin.publicKey, 2, 0.1 * SOL), ix.addSpecies(admin.publicKey, 3, 0.1 * SOL), ix.addSpecies(admin.publicKey, 6, SOL), ix.addSpecies(admin.publicKey, 13, 3 * SOL)], [admin]) === null);
 ok('a stranger cannot add a creature', send([ix.addSpecies(stranger.publicKey, 2, 5)], [stranger]) !== null);
 ok('a stranger cannot change the rates', send([ix.setParams(stranger.publicKey, { tiersBps: [250, 250, 250, 250], holdSecs: 0, sellFeeBps: 0, moveFeeBps: 0 })], [stranger]) !== null);
 ok('rates above 2.5% a day are refused (6012)', send([ix.setParams(admin.publicKey, { tiersBps: [50, 100, 150, 251], holdSecs: 0, sellFeeBps: 0, moveFeeBps: 0 })], [admin]) === 6012);
@@ -74,9 +74,12 @@ ok('spending more than the game balance is refused (6018)', send([ix.addValue(O,
 ok('device rests creature 6', send([ix.setActive(O, 6, false, D)], [device]) === null && !creature(6).active && player().activeCount === 1);
 ok('device makes it active again', send([ix.setActive(O, 6, true, D)], [device]) === null && player().activeCount === 2 && player().activeValue === 2.1 * SOL);
 ok('a creature that costs more than the game balance is refused (6018)', send([ix.buy(O, 13, D)], [device]) === 6018 && !has(chain.pdas.creature(O, 13)));
-ok('device buys creature 1: team has 2 spots, so it rests', send([ix.buy(O, 1, D)], [device]) === null && !creature(1).active && player().balance === 2.8 * SOL);
-ok('a third active creature is refused (6005)', send([ix.setActive(O, 1, true, D)], [device]) === 6005);
-invariants('after buying', [0, 1, 6]);
+ok('device buys creature 1: all four spots are open, so it joins the team as the 3rd', send([ix.buy(O, 1, D)], [device]) === null && creature(1).active && player().activeCount === 3 && player().balance === 2.8 * SOL);
+ok('a 4th creature joins the team too', send([ix.deposit(O, 0.2 * SOL)], [owner]) === null && send([ix.buy(O, 2, D)], [device]) === null && creature(2).active && player().activeCount === 4);
+ok('a 5th creature is bought resting: the team holds 4', send([ix.buy(O, 3, D)], [device]) === null && !creature(3).active && player().activeCount === 4);
+ok('a 5th active creature is refused (6005)', send([ix.setActive(O, 3, true, D)], [device]) === 6005);
+ok('device rests creatures 1 and 2, leaving 2 active', send([ix.setActive(O, 1, false, D), ix.setActive(O, 2, false, D)], [device]) === null && player().activeCount === 2 && player().activeValue === 2.1 * SOL && player().balance === 2.8 * SOL);
+invariants('after buying', [0, 1, 2, 3, 6]);
 
 // ---- earning
 warp(DAY / 2);
@@ -95,7 +98,7 @@ const t0 = lamports(chain.pdas.treasury());
 ok('device moves 0.5 SOL of value from creature 6 to creature 0', send([ix.moveValue(O, 6, 0, 0.5 * SOL, D)], [device]) === null);
 ok('  5% fee went to the treasury, the rest arrived', lamports(chain.pdas.treasury()) - t0 === 0.025 * SOL && creature(0).value === 0.1 * SOL + 0.475 * SOL);
 ok('moving below the bought-at price is refused (6008)', send([ix.moveValue(O, 0, 6, 0.5 * SOL, D)], [device]) === 6008);
-invariants('after earning and moving', [0, 1, 6]);
+invariants('after earning and moving', [0, 1, 2, 3, 6]);
 
 // ---- what the device key and strangers must NOT be able to do
 ok('a stranger cannot buy for the player (6017)', send([ix.buy(O, 13, stranger.publicKey)], [stranger]) === 6017 && send([ix.addValue(O, 0, 1, stranger.publicKey)], [stranger]) === 6017);
@@ -128,7 +131,7 @@ warp(31 * DAY);
 const v13 = creature(6).value, cRent = lamports(chain.pdas.creature(O, 6)), tr = lamports(chain.pdas.treasury()); before = lamports(O);
 ok('owner sells creature 6 after 30 days', send([ix.sell(O, 6)], [owner]) === null && !has(chain.pdas.creature(O, 6)));
 ok('  95% to the owner wallet (plus the account rent back), 5% to the treasury', lamports(O) - before === v13 * 0.95 + cRent - 5000 && lamports(chain.pdas.treasury()) - tr === v13 * 0.05, (lamports(O) - before) + ' vs ' + (v13 * 0.95 + cRent - 5000));
-invariants('after selling', [0, 1, 6]);
+invariants('after selling', [0, 1, 2, 3, 6]);
 const bal = player().balance; before = lamports(O);
 ok('owner withdraws the whole game balance', send([ix.withdraw(O, bal)], [owner]) === null && lamports(O) - before === bal - 5000 && player().balance === 0);
 ok('withdrawing more than the balance is refused (6018)', send([ix.withdraw(O, 1)], [owner]) === 6018);
@@ -142,7 +145,7 @@ ok('  after that the device key is refused (6017)', (svm.airdrop(D.toBase58(), B
 const fees = lamports(chain.pdas.treasury()) - config().rentMin;
 ok('admin withdraws the fees', send([ix.withdrawFees(admin.publicKey, fees)], [admin]) === null);
 ok('admin cannot withdraw more than the fees (6016)', send([ix.withdrawFees(admin.publicKey, 1)], [admin]) === 6016);
-invariants('at the end', [0, 1, 6]);
+invariants('at the end', [0, 1, 2, 3, 6]);
 
 
 // ---- referrals: the inviter gets a share of each stake their friend opens, taken from that stake

@@ -125,7 +125,7 @@ Tested:
   cargo-build-sbf 4.6.0), and 8 tests of its rate, earnings, fee and permission
   timing maths pass.
 - The built program was run inside litesvm, a Solana runtime that runs on one
-  computer with no network. 85 checks, run with `npm run test:program`. They
+  computer with no network. 88 checks, run with `npm run test:program`. They
   cover the one approval, playing with the device key, exact earnings,
   with no cap after days away, reinvesting, moving value, the 30-day hold, selling, pausing, the permission
   running out, and that a device key or a stranger cannot withdraw, sell or
@@ -257,7 +257,7 @@ From the top folder of this package:
 ```
 npm install
 npm run check                                   # should end with ALL PASSED
-npm run test:program                            # runs the built program locally, ALL 85 PASSED
+npm run test:program                            # runs the built program locally, ALL 88 PASSED
 node scripts/setup.mjs --program <PROGRAM_ID> --dry     # shows the plan, sends nothing
 node scripts/setup.mjs --program <PROGRAM_ID> --key ~/.config/solana/id.json --fund 1
 ```

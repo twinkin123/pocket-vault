@@ -50,15 +50,10 @@ pub mod math {
     pub const BPS: u128 = 10_000;
     pub const DAY: u128 = 86_400;
 
-    /// Team spots: 2 to start, 3 with 5 kinds owned, 4 with 8 kinds owned.
-    pub fn max_spots(kinds_owned: u8) -> u8 {
-        if kinds_owned >= 8 {
-            4
-        } else if kinds_owned >= 5 {
-            3
-        } else {
-            2
-        }
+    /// How many creatures can be active at once. Every player has all four
+    /// team spots from the start.
+    pub fn max_spots(_kinds_owned: u8) -> u8 {
+        super::TEAM_SIZE as u8
     }
 
     /// Daily rate in basis points for a team of `active` creatures.
@@ -1109,12 +1104,9 @@ mod tests {
     const SOL: u64 = 1_000_000_000; // lamports in one SOL
 
     #[test]
-    fn spots_follow_kinds_owned() {
-        assert_eq!(max_spots(0), 2);
-        assert_eq!(max_spots(4), 2);
-        assert_eq!(max_spots(5), 3);
-        assert_eq!(max_spots(7), 3);
-        assert_eq!(max_spots(8), 4);
+    fn every_player_has_four_spots() {
+        assert_eq!(max_spots(0), 4);
+        assert_eq!(max_spots(1), 4);
         assert_eq!(max_spots(21), 4);
     }
 
@@ -1123,9 +1115,12 @@ mod tests {
         assert_eq!(rate_bps(&TIERS, 0, 0), 0);
         assert_eq!(rate_bps(&TIERS, 1, 1), 50);
         assert_eq!(rate_bps(&TIERS, 2, 2), 100);
-        // 4 active but only 3 spots unlocked: paid at the 3-creature rate
-        assert_eq!(rate_bps(&TIERS, 4, 5), 150);
-        assert_eq!(rate_bps(&TIERS, 4, 8), 250);
+        assert_eq!(rate_bps(&TIERS, 3, 3), 150);
+        // the rate depends only on how many are active, not on how many kinds are owned
+        assert_eq!(rate_bps(&TIERS, 4, 4), 250);
+        assert_eq!(rate_bps(&TIERS, 4, 21), 250);
+        // never more than the 4-creature rate
+        assert_eq!(rate_bps(&TIERS, 9, 21), 250);
     }
 
     #[test]
