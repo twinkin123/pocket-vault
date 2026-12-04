@@ -20,8 +20,11 @@ game in `game/` plays (in demo mode and in live mode).
 There is no deposit step and no team to pick. A creature holds at most 32
 stakes at once. The device key (set up inside the player's first wallet
 approval, valid 7 days) can only reinvest and unlock; it can never move SOL to
-or from a wallet. Invites: 5% to 15% of each stake a friend makes, taken from
-that stake, claimed into the inviter's Pocket.
+or from a wallet. Invites: the inviter earns 5% to 15% of each stake a friend makes. The
+friend gets the full power they paid for; the inviter's share is paid from
+the treasury into the inviter's Pocket when they claim it. If the treasury is
+short it pays what it has and the rest stays owed, so keep it funded (fees
+collect there unless a fee wallet is set).
 
 **Devnet still runs the first build**, which has different rules and a
 different account layout. Its test creatures cannot be carried over: this

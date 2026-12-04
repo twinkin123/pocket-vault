@@ -351,22 +351,33 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Move a player's unclaimed referral earnings into their Pocket. Anyone
-    /// may send this; the SOL can only go to that player's own Pocket.
+    /// Pay a player's unclaimed referral earnings into their Pocket, from the
+    /// treasury. If the treasury holds less than is owed, it pays what it
+    /// has and the rest stays owed. Anyone may send this; the SOL can only go
+    /// to that player's own Pocket. It never touches the vault.
     pub fn claim_referral(ctx: Context<ClaimReferral>) -> Result<()> {
+        let cfg = &ctx.accounts.config;
         let r = &mut ctx.accounts.ref_info;
-        let pay = r.pending;
+        let pay = r.pending.min(spendable(&ctx.accounts.treasury, cfg.rent_min));
         require!(pay > 0, VaultError::NothingToCollect);
-        r.pending = 0;
+        r.pending -= pay;
         let p = &mut ctx.accounts.player;
+        send_out(
+            &ctx.accounts.system_program,
+            &ctx.accounts.treasury,
+            p.to_account_info(),
+            pay,
+            &[b"treasury", &[cfg.treasury_bump]],
+        )?;
         p.balance = add(p.balance, pay)?;
-        move_lamports(&r.to_account_info(), &p.to_account_info(), pay)
+        Ok(())
     }
 
     /// Buy a creature. `from_pocket` lamports of the price come out of the
     /// Pocket and the rest from the owner's wallet. If the player was
-    /// invited, the inviter's share comes off first; the rest goes into the
-    /// vault as the creature's first stake, locked for the hold time.
+    /// invited, the inviter's share is recorded for them and paid from the
+    /// treasury; the whole price goes into the vault as the creature's first
+    /// stake, locked for the hold time.
     pub fn buy(ctx: Context<Buy>, from_pocket: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
@@ -377,8 +388,7 @@ pub mod pocket_vault {
 
         let player = &mut ctx.accounts.player;
         pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, price, from_pocket)?;
-        let cut = referral_cut(price, &player.to_account_info(), &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
-        let price = price - cut; // what becomes the creature's power
+        referral_credit(price, &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), price)?;
         player.update(cfg, now);
         player.kinds_owned = player.kinds_owned.checked_add(1).ok_or(VaultError::Overflow)?;
@@ -409,8 +419,7 @@ pub mod pocket_vault {
 
         let player = &mut ctx.accounts.player;
         pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, amount, from_pocket)?;
-        let cut = referral_cut(amount, &player.to_account_info(), &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
-        let amount = amount - cut; // what is added to the creature's power
+        referral_credit(amount, &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
@@ -729,37 +738,34 @@ fn fee_dest<'info>(
     Ok(w.to_account_info())
 }
 
-/// If the player was invited, takes the inviter's share of this stake out of
-/// the player's account, credits it to the inviter's referral record and
-/// returns it. Returns 0 for a player nobody invited.
-fn referral_cut<'info>(
+/// If the player was invited, records the inviter's share of this stake as
+/// owed to the inviter. Nothing is taken from the stake: the player gets the
+/// full power they paid for. The share is paid from the treasury when the
+/// inviter claims it. Does nothing for a player nobody invited.
+fn referral_credit<'info>(
     amount: u64,
-    player_ai: &AccountInfo<'info>,
     player_owner: &Pubkey,
     my_ref: &UncheckedAccount<'info>,
     ref_config: &Option<Account<'info, RefConfig>>,
     referrer_ref: &mut Option<Account<'info, RefInfo>>,
-) -> Result<u64> {
+) -> Result<()> {
     // `my_ref` is at a fixed address for this player, so it cannot be left out
     // or swapped. No record there means nobody invited them.
     if my_ref.data_is_empty() || *my_ref.owner != crate::ID {
-        return Ok(0);
+        return Ok(());
     }
     let me = RefInfo::try_deserialize(&mut &my_ref.try_borrow_data()?[..])?;
     require!(me.owner == *player_owner, VaultError::ReferralMissing);
     if me.referrer == Pubkey::default() {
-        return Ok(0);
+        return Ok(());
     }
     let cfg = ref_config.as_ref().ok_or(VaultError::ReferralMissing)?;
     let theirs = referrer_ref.as_mut().ok_or(VaultError::ReferralMissing)?;
     require!(theirs.owner == me.referrer, VaultError::ReferralMissing);
-    let cut = math::fee(amount, math::ref_bps(amount, cfg.min_stake, &cfg.bounds, &cfg.bps));
-    if cut > 0 {
-        theirs.pending = add(theirs.pending, cut)?;
-        theirs.total = add(theirs.total, cut)?;
-        move_lamports(player_ai, &theirs.to_account_info(), cut)?;
-    }
-    Ok(cut)
+    let share = math::fee(amount, math::ref_bps(amount, cfg.min_stake, &cfg.bounds, &cfg.bps));
+    theirs.pending = add(theirs.pending, share)?;
+    theirs.total = add(theirs.total, share)?;
+    Ok(())
 }
 
 /// Lamports straight from an account this program owns to any other account.
@@ -970,7 +976,7 @@ pub struct Lot {
 pub struct Creature {
     pub owner: Pubkey,
     pub species: u8,
-    /// The power it was bought with. It counts toward the rate while its
+    /// Its shop price when it was bought. It counts toward the rate while its
     /// power is at least this.
     pub base_price: u64,
     /// Its power: the sum of its stakes.
@@ -1146,6 +1152,11 @@ pub struct ClaimReferral<'info> {
     pub ref_info: Account<'info, RefInfo>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
+    pub treasury: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 /// Buying and powering up move SOL out of the owner's wallet, so the owner's

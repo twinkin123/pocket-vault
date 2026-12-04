@@ -226,12 +226,19 @@ invariants('after the pool ran dry');
   ok('admin sets the rates', send([ix.setReferral(A, RATES)], [admin]) === null);
   ok('inviter opens a referral record; friend joins naming them', send([ix.register(I), ix.openReferrals(I)], [inviter]) === null && send([ix.register(F), ix.openReferrals(F, I)], [friend]) === null && refOf(F).referrer.equals(I) && refOf(I).friends === 1);
   ok('you cannot name yourself, or change your inviter later', send([ix.openReferrals(stranger.publicKey, stranger.publicKey)], [stranger]) !== null && send([ix.openReferrals(F, stranger.publicKey)], [friend]) !== null);
-  ok('the friend cannot skip the share (6021)', send([ix.buy(F, 6)], [friend]) === 6021);
-  ok('friend buys a 1 SOL creature: it starts at 0.95, the inviter is credited 0.05', send([ix.buy(F, 6, 0, I)], [friend]) === null && cr(6, F).value === 0.95 * SOL && cr(6, F).basePrice === 0.95 * SOL && cr(6, F).active && refOf(I).pending === 0.05 * SOL);
-  ok('a 3 SOL power-up pays 7%', send([ix.addValue(F, 6, 3 * SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.26 * SOL && cr(6, F).value === 3.74 * SOL);
-  const wI = lamports(I);
-  ok('anyone can trigger the claim; it lands in the inviter\'s Pocket, not their wallet', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.26 * SOL && lamports(I) === wI && refOf(I).pending === 0);
-  ok('claiming with nothing waiting is refused (6007)', send([ix.claimReferral(I)], [stranger]) === 6007);
+  ok('the friend cannot leave the inviter out (6021)', send([ix.buy(F, 6)], [friend]) === 6021);
+  const T = P.treasury(), vault0 = lamports(P.vault());
+  ok('friend buys a 1 SOL creature: they get the full 1 SOL of power, and the inviter is owed 0.05', send([ix.buy(F, 6, 0, I)], [friend]) === null && cr(6, F).value === SOL && cr(6, F).basePrice === SOL && cr(6, F).active && refOf(I).pending === 0.05 * SOL);
+  ok('  the whole price went into the vault; nothing was taken from the stake', lamports(P.vault()) - vault0 === SOL);
+  ok('a 3 SOL power-up: full 3 SOL of power, and 7% more owed to the inviter', send([ix.addValue(F, 6, 3 * SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.26 * SOL && cr(6, F).value === 4 * SOL);
+  // the share is paid from the treasury, and only from the treasury
+  const have = lamports(T) - config().rentMin, wI = lamports(I), vault1 = lamports(P.vault()), rewards1 = lamports(P.rewards());
+  ok('the treasury holds less than is owed right now', have > 0 && have < 0.26 * SOL, String(have));
+  ok('anyone can trigger the claim; it pays what the treasury has into the inviter\'s Pocket', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === have && refOf(I).pending === 0.26 * SOL - have && lamports(I) === wI);
+  ok('  the vault and the rewards pool did not move', lamports(P.vault()) === vault1 && lamports(P.rewards()) === rewards1);
+  ok('with the treasury empty the claim waits (6007); nothing is lost', send([ix.claimReferral(I)], [stranger]) === 6007 && refOf(I).pending === 0.26 * SOL - have);
+  ok('admin tops up the treasury and the rest is paid', send([web3.SystemProgram.transfer({ fromPubkey: A, toPubkey: T, lamports: SOL })], [admin]) === null && send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.26 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.26 * SOL);
+  ok('claiming with nothing owed is refused (6007)', send([ix.claimReferral(I)], [stranger]) === 6007);
   ok('the inviter withdraws it with the usual 5% fee', send([ix.withdraw(I, 0.26 * SOL, null)], [inviter]) === null && lamports(I) - wI === 0.247 * SOL - 5000);
 }
 invariants('after referrals');

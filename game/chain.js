@@ -105,7 +105,8 @@ export function makeChain(web3, cfg) {
     openReferrals: (owner, referrer = null) => make('open_referrals',
       [W(owner, true), W(pdas.ref(owner)), R(pdas.refConfig()), referrer ? W(pdas.ref(referrer)) : NONE, R(SYS)], referrer ? pk(referrer).toBytes() : new Uint8Array(32)),
     // No signature from the player: anyone can send these two, and the SOL can only go to that player's Pocket.
-    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner))]),
+    // Referral earnings are paid from the treasury; if it is short, it pays what it has and the rest stays owed.
+    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config()), W(pdas.treasury()), R(SYS)]),
     // `ids` are the creatures to collect from (normally all the player owns).
     collect: (owner, ids) => make('collect',
       [R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.rewards()), R(SYS), ...ids.map(i => W(pdas.creature(owner, i)))]),
