@@ -37,7 +37,7 @@ const CATCH={Common:.75,Rare:.55,Epic:.35,Legendary:.2};
 // LIVE: a program address is set, so the game uses the real Solana program instead of pretend SOL.
 const LIVE=!!CONFIG.programId,KEY=LIVE?'pv18live':'pv18';
 let HOLD=30,SELLFEE=.05,MOVEFEE=.05;
-const APY=.072,SPEED=LIVE?1:600,MAXSHOW=8;
+const APY=.072,SPEED=LIVE?1:600,MAXSHOW=4;
 const GDAY=86400000/SPEED; // one game day, in real milliseconds
 const def=()=>({bal:0,wal:25,earned:0,pend:0,next:10,mons:[{u:1,sp:'panda',dep:.1,lv:1,on:true,xp:0,at:Date.now()-31*GDAY},{u:2,sp:'yeti',dep:1,lv:1,on:true,xp:0,at:Date.now()-12*GDAY}],seen:{panda:1,yeti:1},t:Date.now()});
 let st;try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
