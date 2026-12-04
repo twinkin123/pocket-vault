@@ -203,5 +203,37 @@ invariants('at the end', [0, 1, 2, 3, 6]);
   ok('a stranger cannot claim it for themselves', (() => { const i = ix.claimReferral(I); i.keys[0].pubkey = stranger.publicKey; return send([ix.addValue(F, 6, SOL, F, I), i], [friend]) !== null; })());
 }
 
+// ---- fee wallet: the admin can have the 5% fees sent straight to a wallet
+{
+  const seller = web3.Keypair.generate(), S = seller.publicKey, FW = web3.Keypair.generate().publicKey, other = web3.Keypair.generate().publicKey, P = chain.pdas, T = P.treasury();
+  svm.airdrop(S.toBase58(), BigInt(100 * SOL));
+  const cr = id => chain.decode.creature(data(P.creature(S, id))), feeCfg = () => chain.decode.feeConfig(data(P.feeConfig()));
+  const backed = () => lamports(P.vault()) - config().rentMin === config().totalPrincipal;
+  ok('seller buys creatures 0, 1 and 6 and adds value', send([ix.register(S), ix.deposit(S, 40 * SOL), ix.buy(S, 0), ix.buy(S, 1), ix.buy(S, 6), ix.addValue(S, 6, 9 * SOL), ix.addValue(S, 0, 1.9 * SOL)], [seller]) === null && cr(6).value === 10 * SOL);
+  warp(31 * DAY);
+  let tr = lamports(T);
+  ok('before a fee wallet is set, the move fee goes to the treasury', send([ix.moveValue(S, 6, 1, 2 * SOL, S, null)], [seller]) === null && lamports(T) - tr === 0.1 * SOL);
+  ok('a stranger cannot set the fee wallet', send([ix.setFeeWallet(stranger.publicKey, stranger.publicKey)], [stranger]) !== null);
+  ok('admin sets the fee wallet', send([ix.setFeeWallet(admin.publicKey, FW)], [admin]) === null && feeCfg().wallet.equals(FW));
+  ok('a player cannot leave the fee wallet out (6022)', send([ix.moveValue(S, 6, 1, 2 * SOL, S, null)], [seller]) === 6022);
+  ok('a player cannot send the fee to another wallet (6022)', send([ix.moveValue(S, 6, 1, 2 * SOL, S, other)], [seller]) === 6022 && send([ix.sell(S, 6, other)], [seller]) === 6022);
+  tr = lamports(T);
+  ok('the move fee now goes to the fee wallet', send([ix.moveValue(S, 6, 1, 2 * SOL, S, FW)], [seller]) === null && lamports(FW) === 0.1 * SOL && lamports(T) === tr && cr(6).value === 6 * SOL);
+  warp(31 * DAY);
+  let before2 = lamports(S); const rent6 = lamports(P.creature(S, 6));
+  ok('the sell fee goes to the fee wallet, the seller gets 95%', send([ix.sell(S, 6, FW)], [seller]) === null && lamports(FW) === 0.1 * SOL + 0.3 * SOL && lamports(T) === tr && lamports(S) - before2 === 5.7 * SOL + rent6 - 5000, String(lamports(S) - before2));
+  ok('  the vault still holds exactly the sum of all creature values', backed());
+  // a fee too small to open an empty wallet falls back to the treasury instead of failing the sale
+  const tiny = web3.Keypair.generate().publicKey;
+  ok('admin changes the fee wallet to an empty one', send([ix.setFeeWallet(admin.publicKey, tiny)], [admin]) === null && feeCfg().wallet.equals(tiny));
+  ok('a fee below the network minimum for an empty wallet goes to the treasury, and the move still works', send([ix.moveValue(S, 0, 1, 0.01 * SOL, S, tiny)], [seller]) === null && lamports(tiny) === 0 && lamports(T) - tr === 0.0005 * SOL);
+  warp(31 * DAY);
+  ok('the old fee wallet is refused now (6022)', send([ix.sell(S, 1, FW)], [seller]) === 6022);
+  ok('admin switches back to the treasury', send([ix.setFeeWallet(admin.publicKey, null)], [admin]) === null && feeCfg().wallet === null);
+  tr = lamports(T); const v1 = cr(1).value;
+  ok('fees collect in the treasury again', send([ix.sell(S, 1, null)], [seller]) === null && lamports(T) - tr === v1 * 0.05, String(lamports(T) - tr));
+  ok('  the vault still holds exactly the sum of all creature values', backed());
+}
+
 console.log(fails ? fails + ' of ' + n + ' FAILED' : 'ALL ' + n + ' PASSED');
 process.exit(fails ? 1 : 0);

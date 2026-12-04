@@ -2,7 +2,7 @@
 //! names and sample data, so the JavaScript client can be checked against them.
 use anchor_lang::prelude::*;
 use anchor_lang::{AccountSerialize, Discriminator, InstructionData};
-use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefConfig, RefInfo};
+use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefConfig, RefInfo, FeeConfig};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{:02x}", x)).collect()
@@ -36,12 +36,14 @@ fn dump_layout() {
     disc!("ix.fund_rewards", ix::FundRewards);
     disc!("ix.withdraw_fees", ix::WithdrawFees);
     disc!("ix.pay_promoter", ix::PayPromoter);
+    disc!("ix.set_fee_wallet", ix::SetFeeWallet);
     disc!("acct.Config", Config);
     disc!("acct.Species", Species);
     disc!("acct.Player", Player);
     disc!("acct.Creature", Creature);
     disc!("acct.RefConfig", RefConfig);
     disc!("acct.RefInfo", RefInfo);
+    disc!("acct.FeeConfig", FeeConfig);
     disc!("ix.set_referral", ix::SetReferral);
     disc!("ix.open_referrals", ix::OpenReferrals);
     disc!("ix.claim_referral", ix::ClaimReferral);
@@ -81,6 +83,10 @@ fn dump_layout() {
     out.push(format!("\"sample.RefInfo\":\"{}\"", hex(&b)));
     out.push(format!("\"data.set_referral\":\"{}\"", hex(&ix::SetReferral { min_stake: 100_000_000, bounds: [65_000_000_000, 130_000_000_000, 650_000_000_000, 1_300_000_000_000], bps: [500, 700, 800, 1000, 1500] }.data())));
     out.push(format!("\"data.open_referrals\":\"{}\"", hex(&ix::OpenReferrals { referrer: Pubkey::new_from_array([9u8; 32]) }.data())));
+    let mut b = vec![];
+    FeeConfig { wallet: Pubkey::new_from_array([9u8; 32]), bump: 245 }.try_serialize(&mut b).unwrap();
+    out.push(format!("\"sample.FeeConfig\":\"{}\"", hex(&b)));
+    out.push(format!("\"data.set_fee_wallet\":\"{}\"", hex(&ix::SetFeeWallet { wallet: Pubkey::new_from_array([9u8; 32]) }.data())));
     out.push(format!("\"sample.session_key\":\"{}\"", Pubkey::new_from_array([9u8; 32])));
     out.push(format!("\"sample.key\":\"{}\"", k));
     out.push(format!("\"program_id\":\"{}\"", pocket_vault::ID));

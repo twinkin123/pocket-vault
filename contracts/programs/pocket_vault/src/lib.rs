@@ -455,10 +455,11 @@ pub mod pocket_vault {
         let net = amount - fee;
 
         if fee > 0 {
+            let fee_to = fee_dest(fee, cfg.rent_min, &ctx.accounts.treasury, &ctx.accounts.fee_config, &ctx.accounts.fee_wallet)?;
             send_out(
                 &ctx.accounts.system_program,
                 &ctx.accounts.vault,
-                ctx.accounts.treasury.to_account_info(),
+                fee_to,
                 fee,
                 &[b"vault", &[cfg.vault_bump]],
             )?;
@@ -511,10 +512,11 @@ pub mod pocket_vault {
                 &[b"vault", &[cfg.vault_bump]],
             )?;
         if fee > 0 {
+            let fee_to = fee_dest(fee, cfg.rent_min, &ctx.accounts.treasury, &ctx.accounts.fee_config, &ctx.accounts.fee_wallet)?;
             send_out(
                 &ctx.accounts.system_program,
                 &ctx.accounts.vault,
-                ctx.accounts.treasury.to_account_info(),
+                fee_to,
                 fee,
                 &[b"vault", &[cfg.vault_bump]],
             )?;
@@ -546,6 +548,16 @@ pub mod pocket_vault {
                 amount,
                 &[b"treasury", &[cfg.treasury_bump]],
             )?;
+        Ok(())
+    }
+
+    /// Admin: choose the wallet the 5% sell and move fees are sent to. Until
+    /// one is set (or if it is set back to the all-zero address) fees collect
+    /// in the treasury.
+    pub fn set_fee_wallet(ctx: Context<SetFeeWallet>, wallet: Pubkey) -> Result<()> {
+        let f = &mut ctx.accounts.fee_config;
+        f.wallet = wallet;
+        f.bump = ctx.bumps.fee_config;
         Ok(())
     }
 
@@ -619,6 +631,32 @@ fn send_out<'info>(
         ),
         lamports,
     )
+}
+
+/// Decides where a fee goes: the fee wallet the admin has set, or the treasury
+/// when none is set. A fee too small to open an empty wallet (below the
+/// network's minimum balance) also goes to the treasury, so a sale or a move
+/// can never fail because of the fee wallet.
+fn fee_dest<'info>(
+    fee: u64,
+    rent_min: u64,
+    treasury: &SystemAccount<'info>,
+    fee_config: &UncheckedAccount<'info>,
+    fee_wallet: &Option<UncheckedAccount<'info>>,
+) -> Result<AccountInfo<'info>> {
+    if fee_config.data_is_empty() || *fee_config.owner != crate::ID {
+        return Ok(treasury.to_account_info());
+    }
+    let set = FeeConfig::try_deserialize(&mut &fee_config.try_borrow_data()?[..])?;
+    if set.wallet == Pubkey::default() {
+        return Ok(treasury.to_account_info());
+    }
+    let w = fee_wallet.as_ref().ok_or(VaultError::BadFeeWallet)?;
+    require!(w.key() == set.wallet, VaultError::BadFeeWallet);
+    if *w.owner != anchor_lang::system_program::ID || w.lamports().saturating_add(fee) < rent_min {
+        return Ok(treasury.to_account_info());
+    }
+    Ok(w.to_account_info())
 }
 
 /// If the player was invited, takes the inviter's share of this stake out of
@@ -725,6 +763,14 @@ pub struct Player {
     /// A key on the player's device that may play until `session_expires`.
     pub session_key: Pubkey,
     pub session_expires: i64,
+    pub bump: u8,
+}
+
+/// The wallet the sell and move fees are sent to, set by the admin.
+#[account]
+#[derive(InitSpace)]
+pub struct FeeConfig {
+    pub wallet: Pubkey,
     pub bump: u8,
 }
 
@@ -894,6 +940,17 @@ pub struct SetReferral<'info> {
 }
 
 #[derive(Accounts)]
+pub struct SetFeeWallet<'info> {
+    #[account(mut)]
+    pub admin: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
+    pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = admin, space = 8 + FeeConfig::INIT_SPACE, seeds = [b"feecfg"], bump)]
+    pub fee_config: Account<'info, FeeConfig>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
 pub struct OpenReferrals<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
@@ -1031,6 +1088,15 @@ pub struct MoveValue<'info> {
     pub vault: SystemAccount<'info>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
+    /// Where the fee wallet is recorded. Its address is fixed, so it cannot be
+    /// left out or swapped. Empty until the admin sets a fee wallet.
+    /// CHECK: the address is checked by the seeds; the contents are read by hand.
+    #[account(seeds = [b"feecfg"], bump)]
+    pub fee_config: UncheckedAccount<'info>,
+    /// The fee wallet itself. Must be the one on record when one is set.
+    /// CHECK: compared with the wallet stored in `fee_config`.
+    #[account(mut)]
+    pub fee_wallet: Option<UncheckedAccount<'info>>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1048,6 +1114,15 @@ pub struct Sell<'info> {
     pub vault: SystemAccount<'info>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
+    /// Where the fee wallet is recorded. Its address is fixed, so it cannot be
+    /// left out or swapped. Empty until the admin sets a fee wallet.
+    /// CHECK: the address is checked by the seeds; the contents are read by hand.
+    #[account(seeds = [b"feecfg"], bump)]
+    pub fee_config: UncheckedAccount<'info>,
+    /// The fee wallet itself. Must be the one on record when one is set.
+    /// CHECK: compared with the wallet stored in `fee_config`.
+    #[account(mut)]
+    pub fee_wallet: Option<UncheckedAccount<'info>>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1135,6 +1210,8 @@ pub enum VaultError {
     BadReferral,
     #[msg("The referral accounts for this player are missing or wrong")]
     ReferralMissing,
+    #[msg("The fee wallet passed in is not the one the admin set")]
+    BadFeeWallet,
 }
 
 // ---------------------------------------------------------------- tests

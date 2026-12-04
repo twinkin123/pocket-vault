@@ -262,6 +262,20 @@ node scripts/setup.mjs --program <PROGRAM_ID> --dry     # shows the plan, sends 
 node scripts/setup.mjs --program <PROGRAM_ID> --key ~/.config/solana/id.json --fund 1
 ```
 
+### Fee wallet
+
+By default the 5% sell and move fees collect in the contract's treasury. To
+have them sent straight to a wallet of yours instead:
+
+```
+node scripts/set-fee-wallet.mjs --program <PROGRAM_ID> --key <admin key file> --wallet <fee wallet address>
+node scripts/set-fee-wallet.mjs --program <PROGRAM_ID> --key <admin key file> --wallet treasury   # back to the treasury
+```
+
+Only the admin can change it, and players cannot redirect or skip the fee.
+Once a fee wallet is set the treasury stops filling up, so `pay-promoter.mjs`
+needs `--topup` (or pay promoters directly from the fee wallet).
+
 ### Paying a promoter
 
 To pay a promoter a set fee (say 3 SOL for a video) from the contract:

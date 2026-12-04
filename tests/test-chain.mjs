@@ -74,15 +74,16 @@ const cases = {
   OwnCreature: [chain.ix.setActive(owner, sp, true, device), { owner, authority: device, creature: chain.pdas.creature(owner, sp) }],
   Collect: [chain.ix.collect(owner), { owner }],
   Reinvest: [chain.ix.reinvest(owner, sp, device), { owner, authority: device, creature: chain.pdas.creature(owner, sp) }],
-  MoveValue: [chain.ix.moveValue(owner, from, to, 5, device), { owner, authority: device, from: chain.pdas.creature(owner, from), to: chain.pdas.creature(owner, to) }],
+  MoveValue: [chain.ix.moveValue(owner, from, to, 5, device, inviter), { fee_wallet: inviter, owner, authority: device, from: chain.pdas.creature(owner, from), to: chain.pdas.creature(owner, to) }],
   // signed by the owner's own wallet: authority defaults to the owner
   'Buy ': [chain.ix.buy(owner, sp, owner, inviter), { ...REFS, owner, authority: owner, species: chain.pdas.species(sp), creature: chain.pdas.creature(owner, sp) }],
-  Sell: [chain.ix.sell(owner, sp), { owner, creature: chain.pdas.creature(owner, sp) }],
+  Sell: [chain.ix.sell(owner, sp, inviter), { fee_wallet: inviter, owner, creature: chain.pdas.creature(owner, sp) }],
   FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
+  SetFeeWallet: [chain.ix.setFeeWallet(admin, inviter), { admin }],
   PayPromoter: [chain.ix.payPromoter(admin, owner, 5), { admin, promoter: owner }],
 };
-const fixed = { config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
+const fixed = { fee_config: chain.pdas.feeConfig(), config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
 for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
   const name = nameRaw.trim(), f = structs[name]; const problems = [];
   if (!f) { ok('accounts ' + name, false, 'struct not found'); continue; }
@@ -96,6 +97,10 @@ for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
   ok('accounts ' + nameRaw.trim() + ' (' + f.map(x => x.name).join(', ') + ')', problems.length === 0, problems.join('; '));
 }
 ok('all ' + Object.keys(structs).length + ' Rust account structs are covered', Object.keys(structs).every(n => Object.keys(cases).some(k => k.trim() === n)), Object.keys(structs).join());
+
+ok('data set_fee_wallet', hex(chain.ix.setFeeWallet(admin, L['sample.session_key']).data) === L['data.set_fee_wallet']);
+ok('decode FeeConfig', chain.decode.feeConfig(Buffer.from(L['sample.FeeConfig'], 'hex')).wallet.toBase58() === L['sample.session_key']);
+ok('with no fee wallet set, sell leaves the fee wallet out', (() => { const k = chain.ix.sell(owner, 0, null).keys; return k[k.length - 2].pubkey.toBase58() === L.program_id && k[k.length - 3].pubkey.equals(chain.pdas.feeConfig()); })());
 
 // 4. a whole transaction builds and serializes
 const tx = new web3.Transaction({ feePayer: owner, blockhash: web3.Keypair.generate().publicKey.toBase58(), lastValidBlockHeight: 1 });
