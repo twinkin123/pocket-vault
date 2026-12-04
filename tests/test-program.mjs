@@ -54,7 +54,7 @@ function invariants(label) {
   const vault = lamports(P.vault()) - c.rentMin;
   ok('money adds up ' + label, good && vault === c.totalPrincipal && sum === c.totalPrincipal, JSON.stringify({ vault, total: c.totalPrincipal, sum, good }));
 }
-const RULES = { tiersBps: [50, 100, 150, 250], holdSecs: 30 * DAY, sellFeeBps: 500, moveFeeBps: 500 };
+const RULES = { tiersBps: [50, 100, 150, 250] }; // the admin can only set the daily rates
 
 // ---- setup, as scripts/setup.mjs does it
 ok('initialize', send([ix.initialize(A, RULES)], [admin]) === null);
@@ -161,9 +161,9 @@ invariants('after spending the Pocket');
 {
   const pocket = pl().balance, tr = lamports(P.treasury()); w = lamports(O);
   ok('there is something in the Pocket to withdraw', pocket > 0.2 * SOL, String(pocket));
-  ok('withdraw 0.2 SOL: 0.19 arrives in the wallet, 5% goes to the treasury', send([ix.withdraw(O, 0.2 * SOL, null)], [owner]) === null && lamports(O) - w === 0.19 * SOL - 5000 && lamports(P.treasury()) - tr === 0.01 * SOL && pocket - pl().balance === 0.2 * SOL);
-  ok('withdrawing more than the Pocket holds is refused (6018)', send([ix.withdraw(O, pocket, null)], [owner]) === 6018);
-  ok('a stranger cannot withdraw your Pocket', (() => { const i = ix.withdraw(O, 1000, null); i.keys[0] = { pubkey: stranger.publicKey, isSigner: true, isWritable: true }; return send([i], [stranger]) !== null; })());
+  ok('withdraw 0.2 SOL: 0.19 arrives in the wallet, 5% goes to the treasury', send([ix.withdraw(O, 0.2 * SOL)], [owner]) === null && lamports(O) - w === 0.19 * SOL - 5000 && lamports(P.treasury()) - tr === 0.01 * SOL && pocket - pl().balance === 0.2 * SOL);
+  ok('withdrawing more than the Pocket holds is refused (6018)', send([ix.withdraw(O, pocket)], [owner]) === 6018);
+  ok('a stranger cannot withdraw your Pocket', (() => { const i = ix.withdraw(O, 1000); i.keys[0] = { pubkey: stranger.publicKey, isSigner: true, isWritable: true }; return send([i], [stranger]) !== null; })());
 }
 invariants('after withdrawing');
 
@@ -179,7 +179,7 @@ invariants('after withdrawing');
 ok('admin pauses', send([ix.setPaused(A, true)], [admin]) === null);
 ok('  buying and powering up are refused while paused (6001)', send([ix.addValue(O, 6, 1000)], [owner]) === 6001 && send([ix.buy(O, 2)], [owner]) !== null);
 warp(DAY);
-ok('  collecting, reinvesting, unlocking and withdrawing still work while paused', send([ix.collect(O, [6])], [stranger]) === null && send([ix.reinvest(O, [13])], [owner]) === null && send([ix.unlock(O, 6)], [owner]) === null && send([ix.withdraw(O, 1000, null)], [owner]) === null);
+ok('  collecting, reinvesting, unlocking and withdrawing still work while paused', send([ix.collect(O, [6])], [stranger]) === null && send([ix.reinvest(O, [13])], [owner]) === null && send([ix.unlock(O, 6)], [owner]) === null && send([ix.withdraw(O, 1000)], [owner]) === null);
 ok('admin unpauses', send([ix.setPaused(A, false)], [admin]) === null);
 invariants('after the pause');
 
@@ -193,22 +193,24 @@ invariants('after the pause');
   ok('the pool can be emptied by collecting', left === 0, String(left));
   ok('with the pool empty, collect is refused but nothing is lost (6007)', send([ix.collect(S, [6])], [stranger]) === 6007 && waiting([6], S) > 0);
   const pocket = pl(S).balance;
-  ok('the player can still unlock their stake and withdraw it', send([ix.unlock(S, 6)], [saver]) === null && pl(S).balance - pocket === SOL && send([ix.withdraw(S, SOL, null)], [saver]) === null);
+  ok('the player can still unlock their stake and withdraw it', send([ix.unlock(S, 6)], [saver]) === null && pl(S).balance - pocket === SOL && send([ix.withdraw(S, SOL)], [saver]) === null);
   ok('once the pool is funded again, what was waiting is paid', send([ix.fundRewards(A, 30 * SOL)], [admin]) === null && cr(6, S).carry > 0 && send([ix.collect(S, [6])], [stranger]) === null && cr(6, S).carry === 0 && pl(S).balance > 0);
 }
 invariants('after the pool ran dry');
 
-// ---- a stake keeps the lock it was made with, even if the admin changes the hold time later
+// ---- the 30-day lock and the 5% fee are fixed: no admin instruction can change them
 {
   const k = web3.Keypair.generate(), S = k.publicKey; svm.airdrop(S.toBase58(), BigInt(100 * SOL)); everyone.push([S, [6]]);
-  ok('a player buys a 1 SOL creature under the 30-day hold', send([ix.register(S), ix.buy(S, 6)], [k]) === null);
+  ok('a new stake unlocks exactly 30 days after it is made', send([ix.register(S), ix.buy(S, 6)], [k]) === null && cr(6, S).lots[0].readyAt === now() + 30 * DAY);
   const ready = cr(6, S).lots[0].readyAt;
-  ok('admin lengthens the hold to 90 days', send([ix.setParams(A, { ...RULES, holdSecs: 90 * DAY })], [admin]) === null && config().holdSecs === 90 * DAY);
-  ok('  the existing stake still unlocks on its original day', cr(6, S).lots[0].readyAt === ready && (warp(30 * DAY), send([ix.unlock(S, 6)], [k]) === null));
-  ok('  a stake made now gets the new 90 days', send([ix.addValue(S, 6, SOL)], [k]) === null && cr(6, S).lots[0].readyAt === now() + 90 * DAY);
-  ok('admin shortens the hold to 1 day', send([ix.setParams(A, { ...RULES, holdSecs: DAY })], [admin]) === null);
-  ok('  the 90-day stake is not released early (6025)', (warp(2 * DAY), send([ix.unlock(S, 6)], [k]) === 6025));
-  ok('admin puts the hold back to 30 days', send([ix.setParams(A, RULES)], [admin]) === null && config().holdSecs === 30 * DAY);
+  // the old set_params also carried a hold time and two fees; sent that way now, the extra numbers are ignored
+  const old = ix.setParams(A, RULES); old.data = Buffer.concat([old.data, Buffer.from(new Uint8Array(12).fill(1))]);
+  ok('changing the rates leaves the lock alone', send([old], [admin]) === null && send([ix.setParams(A, RULES)], [admin]) === null && cr(6, S).lots[0].readyAt === ready);
+  ok('  a day before the 30 days are up the stake is still locked (6025)', (warp(29 * DAY), send([ix.unlock(S, 6)], [k]) === 6025));
+  ok('  on day 30 it unlocks', (warp(DAY), send([ix.unlock(S, 6)], [k]) === null));
+  ok('  a stake added later gets its own 30 days', send([ix.addValue(S, 6, SOL)], [k]) === null && cr(6, S).lots[0].readyAt === now() + 30 * DAY);
+  const T = P.treasury(), tr = lamports(T), w = lamports(S);
+  ok('  withdrawing costs exactly 5%, paid to the treasury', send([ix.withdraw(S, SOL)], [k]) === null && lamports(T) - tr === 0.05 * SOL && lamports(S) - w === 0.95 * SOL - 5000);
 }
 
 // ---- a rate change only affects the time after it
@@ -252,22 +254,9 @@ invariants('after the pool ran dry');
   ok('with the treasury empty the claim waits (6007); nothing is lost', send([ix.claimReferral(I)], [stranger]) === 6007 && refOf(I).pending === 0.26 * SOL - have);
   ok('admin tops up the treasury and the rest is paid', send([web3.SystemProgram.transfer({ fromPubkey: A, toPubkey: T, lamports: SOL })], [admin]) === null && send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.26 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.26 * SOL);
   ok('claiming with nothing owed is refused (6007)', send([ix.claimReferral(I)], [stranger]) === 6007);
-  ok('the inviter withdraws it with the usual 5% fee', send([ix.withdraw(I, 0.26 * SOL, null)], [inviter]) === null && lamports(I) - wI === 0.247 * SOL - 5000);
+  ok('the inviter withdraws it with the usual 5% fee', send([ix.withdraw(I, 0.26 * SOL)], [inviter]) === null && lamports(I) - wI === 0.247 * SOL - 5000);
 }
 invariants('after referrals');
-
-// ---- fee wallet: the withdrawal fee can go straight to a wallet
-{
-  const FW = web3.Keypair.generate().publicKey, other = web3.Keypair.generate().publicKey, T = P.treasury();
-  ok('a stranger cannot set the fee wallet', send([ix.setFeeWallet(stranger.publicKey, stranger.publicKey)], [stranger]) !== null);
-  ok('admin sets the fee wallet', send([ix.setFeeWallet(A, FW)], [admin]) === null && chain.decode.feeConfig(data(P.feeConfig())).wallet.equals(FW));
-  ok('a player cannot leave the fee wallet out or send the fee elsewhere (6022)', send([ix.withdraw(O, 0.1 * SOL, null)], [owner]) === 6022 && send([ix.withdraw(O, 0.1 * SOL, other)], [owner]) === 6022);
-  const tr = lamports(T);
-  ok('the fee now goes to the fee wallet', send([ix.withdraw(O, 0.1 * SOL, FW)], [owner]) === null && lamports(FW) === 0.005 * SOL && lamports(T) === tr);
-  const tiny = web3.Keypair.generate().publicKey;
-  ok('a fee too small to open an empty wallet goes to the treasury, and the withdrawal still works', send([ix.setFeeWallet(A, tiny)], [admin]) === null && send([ix.withdraw(O, 10000, tiny)], [owner]) === null && lamports(tiny) === 0 && lamports(T) - tr === 500);
-  ok('admin switches back to the treasury', send([ix.setFeeWallet(A, null)], [admin]) === null && send([ix.withdraw(O, 10000, null)], [owner]) === null && lamports(T) - tr === 1000);
-}
 
 // ---- admin money: fees and promoter payments, from the treasury only
 {

@@ -13,13 +13,13 @@
 //!   collect          Earnings go to the player's Pocket. Anyone can send it.
 //!   reinvest         Each stake's earnings are added to that same stake.
 //!   unlock           Stakes whose lock is over move to the Pocket. No fee.
-//!   withdraw         Pocket to wallet, minus the withdrawal fee. This is the
-//!                    only way SOL reaches a wallet and the only fee.
+//!   withdraw         Pocket to wallet, minus the 5% withdrawal fee. This is
+//!                    the only way SOL reaches a wallet and the only fee.
 //!
 //! Earning. Every stake earns. The daily rate depends on how many of the
 //! player's creatures "count" (power at least the price they were bought
 //! at): tier 1 to 4, with at least tier 1 while anything is staked. Rates can
-//! be changed by the admin, but a change only affects the time after it (see
+//! be changed by the admin (the only rule that can be), but a change only affects the time after it (see
 //! `math::index_now`). A stake keeps earning after its lock ends, until it is
 //! unlocked.
 //!
@@ -28,8 +28,7 @@
 //!              admin instruction can take money out of it; only `unlock` does.
 //!   rewards  : the pool earnings are paid from. Anyone can fund it. If it is
 //!              empty, earnings wait; they are never paid from the vault.
-//!   treasury : withdrawal fees (unless a fee wallet is set) and anything the
-//!              admin adds. Pays referral shares and promoter fees. The admin
+//!   treasury : every withdrawal fee, and anything the admin adds. Pays referral shares and promoter fees. The admin
 //!              can withdraw it.
 //! A player's Pocket is held as lamports on their own `Player` account.
 //!
@@ -49,19 +48,20 @@
 //! errors at the end. A few names are older than the rules they now carry:
 //! `Player::active_count` is the number of creatures that count,
 //! `Player::active_value` is everything the player has staked,
-//! `Creature::active` means "counts", `Config::sell_fee_bps` is the
-//! withdrawal fee and `Config::move_fee_bps` is unused.
+//! `Creature::active` means "counts".
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{self, Transfer};
 
 declare_id!("8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6");
 
+/// Fixed rules. Nobody, the admin included, can change these.
+pub const HOLD_SECS: i64 = 30 * 86_400; // every stake is locked for 30 days
+pub const WITHDRAW_FEE_BPS: u16 = 500; // 5% on withdrawing to a wallet, the only fee
+
 /// Hard limits that the admin cannot go past.
 pub const MAX_RATE_BPS: u16 = 250; // 2.5% a day
-pub const MAX_FEE_BPS: u16 = 1_000; // 10%
 pub const MAX_REF_BPS: u16 = 1_500; // a referral share can never be more than 15% of a stake
-pub const MAX_HOLD_SECS: i64 = 365 * 86_400;
 /// How many rate tiers there are: one, two, three, and four or more creatures.
 pub const TEAM_SIZE: usize = 4;
 /// The most stakes one creature can hold at once. Unlock some to make room.
@@ -125,11 +125,8 @@ pub mod pocket_vault {
     pub fn initialize(
         ctx: Context<Initialize>,
         tiers_bps: [u16; 4],
-        hold_secs: i64,
-        sell_fee_bps: u16,
-        move_fee_bps: u16,
     ) -> Result<()> {
-        check_params(&tiers_bps, hold_secs, sell_fee_bps, move_fee_bps)?;
+        check_rates(&tiers_bps)?;
         let c = &mut ctx.accounts.config;
         c.admin = ctx.accounts.admin.key();
         // Each money account must always keep the rent minimum, so the admin
@@ -140,9 +137,6 @@ pub mod pocket_vault {
         }
         c.rent_min = rent_min;
         c.tiers_bps = tiers_bps;
-        c.hold_secs = hold_secs;
-        c.sell_fee_bps = sell_fee_bps;
-        c.move_fee_bps = move_fee_bps;
         c.total_principal = 0;
         c.rate_index = [INDEX_BASE; 4];
         c.index_at = Clock::get()?.unix_timestamp;
@@ -156,25 +150,19 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Admin: change rates, hold time or fees, within the hard limits. A new
-    /// hold time applies to stakes made from now on; existing stakes keep the
-    /// unlock time they were made with.
+    /// Admin: change the daily rates, within the hard limit. A change only
+    /// affects the time after it. The lock time and the withdrawal fee are
+    /// fixed and cannot be changed.
     pub fn set_params(
         ctx: Context<AdminOnly>,
         tiers_bps: [u16; 4],
-        hold_secs: i64,
-        sell_fee_bps: u16,
-        move_fee_bps: u16,
     ) -> Result<()> {
-        check_params(&tiers_bps, hold_secs, sell_fee_bps, move_fee_bps)?;
+        check_rates(&tiers_bps)?;
         let c = &mut ctx.accounts.config;
         // Close the books at the old rates first: everything earned up to now
         // stays earned at the rate that applied when it was earned.
         c.settle_index(Clock::get()?.unix_timestamp);
         c.tiers_bps = tiers_bps;
-        c.hold_secs = hold_secs;
-        c.sell_fee_bps = sell_fee_bps;
-        c.move_fee_bps = move_fee_bps;
         Ok(())
     }
 
@@ -229,14 +217,12 @@ pub mod pocket_vault {
     /// owner's wallet can do it, and it is never paused.
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
-        let cfg = &ctx.accounts.config;
         let p = &mut ctx.accounts.player;
         require!(amount <= p.balance, VaultError::NotEnoughBalance);
         p.balance -= amount;
-        let fee = math::fee(amount, cfg.sell_fee_bps);
+        let fee = math::fee(amount, WITHDRAW_FEE_BPS);
         if fee > 0 {
-            let fee_to = fee_dest(fee, cfg.rent_min, &ctx.accounts.treasury, &ctx.accounts.fee_config, &ctx.accounts.fee_wallet)?;
-            move_lamports(&p.to_account_info(), &fee_to, fee)?;
+            move_lamports(&p.to_account_info(), &ctx.accounts.treasury.to_account_info(), fee)?;
         }
         move_lamports(&p.to_account_info(), &ctx.accounts.owner.to_account_info(), amount - fee)
     }
@@ -324,7 +310,7 @@ pub mod pocket_vault {
     /// Pocket and the rest from the owner's wallet. If the player was
     /// invited, the inviter's share is recorded for them and paid from the
     /// treasury; the whole price goes into the vault as the creature's first
-    /// stake, locked for the hold time.
+    /// stake, locked for 30 days.
     pub fn buy(ctx: Context<Buy>, from_pocket: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
@@ -348,7 +334,7 @@ pub mod pocket_vault {
         c.active = true; // it counts toward the rate: its power is its price
         c.carry = 0;
         c.bump = ctx.bumps.creature;
-        c.lots = vec![Lot { amount: price, pending: 0, snap: player.acc, ready_at: now.saturating_add(cfg.hold_secs) }];
+        c.lots = vec![Lot { amount: price, pending: 0, snap: player.acc, ready_at: now.saturating_add(HOLD_SECS) }];
         player.active_count = player.active_count.checked_add(1).ok_or(VaultError::Overflow)?;
         player.active_value = add(player.active_value, price)?;
         player.remark(cfg, now);
@@ -371,7 +357,7 @@ pub mod pocket_vault {
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
         require!(c.lots.len() < MAX_LOTS, VaultError::TooManyStakes);
-        c.lots.push(Lot { amount, pending: 0, snap: player.acc, ready_at: now.saturating_add(cfg.hold_secs) });
+        c.lots.push(Lot { amount, pending: 0, snap: player.acc, ready_at: now.saturating_add(HOLD_SECS) });
         c.value = add(c.value, amount)?;
         if !c.active && c.value >= c.base_price {
             c.active = true;
@@ -538,16 +524,6 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Admin: choose the wallet the 5% sell and move fees are sent to. Until
-    /// one is set (or if it is set back to the all-zero address) fees collect
-    /// in the treasury.
-    pub fn set_fee_wallet(ctx: Context<SetFeeWallet>, wallet: Pubkey) -> Result<()> {
-        let f = &mut ctx.accounts.fee_config;
-        f.wallet = wallet;
-        f.bump = ctx.bumps.fee_config;
-        Ok(())
-    }
-
     /// Admin: pay a promoter a set fee, straight from the treasury to the
     /// promoter's wallet. The money can only come from collected fees (plus
     /// anything the admin has sent to the treasury), never from the vault,
@@ -578,11 +554,9 @@ pub struct PromoterPaid {
     pub amount: u64,
 }
 
-fn check_params(tiers: &[u16; 4], hold_secs: i64, sell_fee: u16, move_fee: u16) -> Result<()> {
+fn check_rates(tiers: &[u16; 4]) -> Result<()> {
     require!(tiers.iter().all(|r| *r <= MAX_RATE_BPS), VaultError::RateTooHigh);
     require!(tiers.windows(2).all(|w| w[0] <= w[1]), VaultError::TiersNotRising);
-    require!((0..=MAX_HOLD_SECS).contains(&hold_secs), VaultError::BadHold);
-    require!(sell_fee <= MAX_FEE_BPS && move_fee <= MAX_FEE_BPS, VaultError::FeeTooHigh);
     Ok(())
 }
 
@@ -658,32 +632,6 @@ fn load_creatures<'info>(rem: &'info [AccountInfo<'info>], owner: &Pubkey) -> Re
     Ok(out)
 }
 
-/// Decides where a fee goes: the fee wallet the admin has set, or the treasury
-/// when none is set. A fee too small to open an empty wallet (below the
-/// network's minimum balance) also goes to the treasury, so a sale or a move
-/// can never fail because of the fee wallet.
-fn fee_dest<'info>(
-    fee: u64,
-    rent_min: u64,
-    treasury: &SystemAccount<'info>,
-    fee_config: &UncheckedAccount<'info>,
-    fee_wallet: &Option<UncheckedAccount<'info>>,
-) -> Result<AccountInfo<'info>> {
-    if fee_config.data_is_empty() || *fee_config.owner != crate::ID {
-        return Ok(treasury.to_account_info());
-    }
-    let set = FeeConfig::try_deserialize(&mut &fee_config.try_borrow_data()?[..])?;
-    if set.wallet == Pubkey::default() {
-        return Ok(treasury.to_account_info());
-    }
-    let w = fee_wallet.as_ref().ok_or(VaultError::BadFeeWallet)?;
-    require!(w.key() == set.wallet, VaultError::BadFeeWallet);
-    if *w.owner != anchor_lang::system_program::ID || w.lamports().saturating_add(fee) < rent_min {
-        return Ok(treasury.to_account_info());
-    }
-    Ok(w.to_account_info())
-}
-
 /// If the player was invited, records the inviter's share of this stake as
 /// owed to the inviter. Nothing is taken from the stake: the player gets the
 /// full power they paid for. The share is paid from the treasury when the
@@ -746,9 +694,6 @@ pub struct Config {
     pub rent_min: u64,
     /// Daily rate in basis points for 1, 2, 3 and 4 active creatures.
     pub tiers_bps: [u16; 4],
-    pub hold_secs: i64,
-    pub sell_fee_bps: u16,
-    pub move_fee_bps: u16,
     /// Sum of every creature's value, in lamports. Should always equal the
     /// vault balance above the rent minimum.
     pub total_principal: u64,
@@ -820,14 +765,6 @@ pub struct Player {
     /// A key on the player's device that may play until `session_expires`.
     pub session_key: Pubkey,
     pub session_expires: i64,
-    pub bump: u8,
-}
-
-/// The wallet the sell and move fees are sent to, set by the admin.
-#[account]
-#[derive(InitSpace)]
-pub struct FeeConfig {
-    pub wallet: Pubkey,
     pub bump: u8,
 }
 
@@ -914,8 +851,8 @@ pub struct Lot {
     pub pending: u64,
     /// The player's `acc` when this stake was last brought up to date.
     pub snap: u64,
-    /// When the stake can be unlocked: the moment it was made plus the hold
-    /// time in force then. Fixed for the life of the stake.
+    /// When the stake can be unlocked: 30 days after it was made. Fixed for
+    /// the life of the stake.
     pub ready_at: i64,
 }
 
@@ -1017,15 +954,6 @@ pub struct Withdraw<'info> {
     pub player: Account<'info, Player>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
-    /// Where the fee wallet is recorded. Its address is fixed, so it cannot be
-    /// left out or swapped. Empty until the admin sets a fee wallet.
-    /// CHECK: the address is checked by the seeds; the contents are read by hand.
-    #[account(seeds = [b"feecfg"], bump)]
-    pub fee_config: UncheckedAccount<'info>,
-    /// The fee wallet itself. Must be the one on record when one is set.
-    /// CHECK: compared with the wallet stored in `fee_config`.
-    #[account(mut)]
-    pub fee_wallet: Option<UncheckedAccount<'info>>,
 }
 
 #[derive(Accounts)]
@@ -1051,17 +979,6 @@ pub struct SetReferral<'info> {
     pub config: Account<'info, Config>,
     #[account(init_if_needed, payer = admin, space = 8 + RefConfig::INIT_SPACE, seeds = [b"refcfg"], bump)]
     pub ref_config: Account<'info, RefConfig>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct SetFeeWallet<'info> {
-    #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
-    pub config: Account<'info, Config>,
-    #[account(init_if_needed, payer = admin, space = 8 + FeeConfig::INIT_SPACE, seeds = [b"feecfg"], bump)]
-    pub fee_config: Account<'info, FeeConfig>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1234,8 +1151,9 @@ pub struct PayPromoter<'info> {
 
 // The client reads these by position (6000 + index), so the order is fixed:
 // add new errors at the end and never remove one. TeamFull, NotActive,
-// MoveTooLarge, SameCreature, StillHeld and RestOneFirst belong to rules that
-// no longer exist and are kept only to hold their numbers.
+// MoveTooLarge, SameCreature, StillHeld, RestOneFirst, BadHold, FeeTooHigh and
+// BadFeeWallet belong to rules that no longer exist and are kept only to hold
+// their numbers.
 #[error_code]
 pub enum VaultError {
     #[msg("Only the admin can do this")]

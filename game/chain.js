@@ -5,7 +5,7 @@
 //
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
-const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_fee_wallet": "6cf24f4fcb776dd3", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
+const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "pay_promoter": "0824024a5f50e6c9", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
 const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd", "FeeConfig": "8f3492bbdb7b4c9b"};
 export const LAMPORTS = 1_000_000_000;
 const INDEX_BASE = 2 ** 40; // where the program's rate index starts
@@ -55,26 +55,21 @@ export function makeChain(web3, cfg) {
     creature: (owner, id) => find(text('creature'), pk(owner).toBytes(), u8(id)),
     ref: owner => find(text('ref'), pk(owner).toBytes()),
     refConfig: () => find(text('refcfg')),
-    feeConfig: () => find(text('feecfg')),
   };
 
   const W = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: true });
   const R = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: false });
-  // The wallet the admin has set to receive the 5% fees (null: fees stay in the treasury).
-  // fetchState keeps it up to date; withdraw must pass it or the program refuses.
-  let feeWallet = null;
-  const feeAccounts = w => [R(pdas.feeConfig()), w ? W(w) : NONE];
   const NONE = { pubkey: programId, isSigner: false, isWritable: false }; // how an optional account is left out
   const refAccounts = (owner, referrer) => [R(pdas.ref(owner)), referrer ? R(pdas.refConfig()) : NONE, referrer ? W(pdas.ref(referrer)) : NONE];
   const make = (name, keys, ...args) => new TransactionInstruction({ programId, keys, data: cat(hex(IX[name]), ...args) });
 
   // The order of accounts in each list must match the program exactly.
   const ix = {
-    initialize: (admin, { tiersBps, holdSecs, sellFeeBps, moveFeeBps }) => make('initialize',
+    initialize: (admin, { tiersBps }) => make('initialize',
       [W(admin, true), W(pdas.config()), W(pdas.vault()), W(pdas.rewards()), W(pdas.treasury()), R(SYS)],
-      ...tiersBps.map(u16), i64(holdSecs), u16(sellFeeBps), u16(moveFeeBps)),
-    setParams: (admin, { tiersBps, holdSecs, sellFeeBps, moveFeeBps }) => make('set_params',
-      [R(admin, true), W(pdas.config())], ...tiersBps.map(u16), i64(holdSecs), u16(sellFeeBps), u16(moveFeeBps)),
+      ...tiersBps.map(u16)),
+    setParams: (admin, { tiersBps }) => make('set_params',
+      [R(admin, true), W(pdas.config())], ...tiersBps.map(u16)),
     setPaused: (admin, paused) => make('set_paused', [R(admin, true), W(pdas.config())], u8(paused ? 1 : 0)),
     addSpecies: (admin, id, priceLamports) => make('add_species',
       [W(admin, true), R(pdas.config()), W(pdas.species(id)), R(SYS)], u8(id), u64(priceLamports)),
@@ -83,9 +78,9 @@ export function makeChain(web3, cfg) {
     register: owner => make('register', [W(owner, true), W(pdas.config()), W(pdas.player(owner)), R(SYS)]),
     // Plain SOL transfer. Used to give the device key a little SOL for network fees, and to send it back.
     fund: (from, to, lamports) => SystemProgram.transfer({ fromPubkey: pk(from), toPubkey: pk(to), lamports }),
-    // Pocket to wallet. The only way SOL reaches the wallet, and the only fee (5%). Always the owner's wallet.
-    withdraw: (owner, lamports, feeTo = feeWallet) => make('withdraw',
-      [W(owner, true), R(pdas.config()), W(pdas.player(owner)), W(pdas.treasury()), ...feeAccounts(feeTo)], u64(lamports)),
+    // Pocket to wallet. The only way SOL reaches the wallet, and the only fee (5%, to the treasury). Always the owner's wallet.
+    withdraw: (owner, lamports) => make('withdraw',
+      [W(owner, true), R(pdas.config()), W(pdas.player(owner)), W(pdas.treasury())], u64(lamports)),
     // Device permission: lets a key kept on the device reinvest and unlock without a wallet popup.
     startSession: (owner, sessionKey, seconds) => make('start_session', [R(owner, true), W(pdas.player(owner))], pk(sessionKey).toBytes(), i64(seconds)),
     endSession: (owner, auth = owner) => make('end_session', [R(auth, true), R(owner), W(pdas.player(owner))]),
@@ -118,9 +113,6 @@ export function makeChain(web3, cfg) {
       [W(funder, true), R(pdas.config()), W(pdas.rewards()), R(SYS)], u64(lamports)),
     withdrawFees: (admin, lamports) => make('withdraw_fees',
       [W(admin, true), R(pdas.config()), W(pdas.treasury()), R(SYS)], u64(lamports)),
-    // Admin: choose the wallet the 5% withdrawal fee goes to. Pass null to send it to the treasury again.
-    setFeeWallet: (admin, wallet) => make('set_fee_wallet',
-      [W(admin, true), R(pdas.config()), W(pdas.feeConfig()), R(SYS)], wallet ? pk(wallet).toBytes() : new Uint8Array(32)),
     // Admin: pay a promoter a set fee from the treasury (collected fees) to their wallet.
     payPromoter: (admin, promoter, lamports) => make('pay_promoter',
       [W(admin, true), R(pdas.config()), W(pdas.treasury()), W(promoter), R(SYS)], u64(lamports)),
@@ -128,10 +120,9 @@ export function makeChain(web3, cfg) {
 
   const check = (r, name) => { if (r.tag() !== ACCT[name]) throw new Error('Not a ' + name + ' account'); };
   const decode = {
-    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], holdSecs: r.i64(), sellFeeBps: r.u16(), moveFeeBps: r.u16(), totalPrincipal: r.u64(), paused: r.bool(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
+    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], totalPrincipal: r.u64(), paused: r.bool(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
     species: data => { const r = reader(data); check(r, 'Species'); return { id: r.u8(), price: r.u64(), onSale: r.bool(), bump: r.u8() }; },
     player: data => { const r = reader(data); check(r, 'Player'); return { owner: new PublicKey(r.key()), kindsOwned: r.u8(), activeCount: r.u8(), activeValue: r.u64(), acc: r.u64(), indexMark: r.u64(), totalEarned: r.u64(), balance: r.u64(), sessionKey: new PublicKey(r.key()), sessionExpires: r.i64(), bump: r.u8() }; },
-    feeConfig: data => { const r = reader(data); check(r, 'FeeConfig'); const w = new PublicKey(r.key()); return { wallet: w.equals(PublicKey.default) ? null : w, bump: r.u8() }; },
     refConfig: data => { const r = reader(data); check(r, 'RefConfig'); return { minStake: r.u64(), bounds: [r.u64(), r.u64(), r.u64(), r.u64()], bps: [r.u16(), r.u16(), r.u16(), r.u16(), r.u16()], bump: r.u8() }; },
     refInfo: data => { const r = reader(data); check(r, 'RefInfo'); const o = { owner: new PublicKey(r.key()), referrer: new PublicKey(r.key()), pending: r.u64(), total: r.u64(), friends: r.u32(), bump: r.u8() }; o.hasReferrer = !o.referrer.equals(PublicKey.default); return o; },
     creature: data => { const r = reader(data); check(r, 'Creature'); const o = { owner: new PublicKey(r.key()), species: r.u8(), basePrice: r.u64(), value: r.u64(), active: r.bool(), carry: r.u64(), bump: r.u8(), lots: [] }; for (let n = r.u32(); n > 0; n--) o.lots.push({ amount: r.u64(), pending: r.u64(), snap: r.u64(), readyAt: r.i64() }); return o; },
@@ -140,20 +131,18 @@ export function makeChain(web3, cfg) {
   // Everything the game needs for one player, read in two network calls.
   async function fetchState(connection, owner, speciesCount, deviceKey) {
     const ids = Array.from({ length: speciesCount }, (_, i) => i);
-    const keys = [pdas.config(), pdas.rewards(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), pdas.refConfig(), pdas.feeConfig(), ...(deviceKey ? [pk(deviceKey)] : [])];
+    const keys = [pdas.config(), pdas.rewards(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), pdas.refConfig(), ...(deviceKey ? [pk(deviceKey)] : [])];
     const infos = [];
     for (let i = 0; i < keys.length; i += 100) infos.push(...await connection.getMultipleAccountsInfo(keys.slice(i, i + 100)));
     const [cfgInfo, rewardsInfo, playerInfo, walletInfo] = infos;
     if (!cfgInfo) throw new Error('The program has not been set up on this network yet');
     const config = decode.config(cfgInfo.data);
-    const feeInfo = infos[6 + 2 * speciesCount]; feeWallet = feeInfo ? decode.feeConfig(feeInfo.data).wallet : null;
     const creatures = [], species = [];
     ids.forEach(i => { const c = infos[4 + i]; if (c) creatures.push(Object.assign({ id: i }, decode.creature(c.data))); const s = infos[4 + speciesCount + i]; if (s) species.push(decode.species(s.data)); });
     return { config, player: playerInfo ? decode.player(playerInfo.data) : null, creatures, species,
       ref: infos[4 + 2 * speciesCount] ? decode.refInfo(infos[4 + 2 * speciesCount].data) : null,
       refConfig: infos[5 + 2 * speciesCount] ? decode.refConfig(infos[5 + 2 * speciesCount].data) : null,
-      feeWallet,
-      deviceLamports: deviceKey && infos[7 + 2 * speciesCount] ? infos[7 + 2 * speciesCount].lamports : 0,
+      deviceLamports: deviceKey && infos[6 + 2 * speciesCount] ? infos[6 + 2 * speciesCount].lamports : 0,
       balance: walletInfo ? walletInfo.lamports : 0, // SOL in the wallet itself
       gameBalance: playerInfo ? decode.player(playerInfo.data).balance : 0,
       rewardsSpendable: Math.max(0, (rewardsInfo ? rewardsInfo.lamports : 0) - config.rentMin) };
@@ -241,5 +230,5 @@ export function makeChain(web3, cfg) {
     return 'That did not go through. Please try again.';
   }
 
-  return { programId, pdas, ix, decode, useFeeWallet: w => { feeWallet = w ? pk(w) : null; }, fetchState, send, sendWithKey, endAndSweep, keys, referralCut, fetchStats, pendingNow, accNow, lotPending, explain, ERRORS };
+  return { programId, pdas, ix, decode, fetchState, send, sendWithKey, endAndSweep, keys, referralCut, fetchStats, pendingNow, accNow, lotPending, explain, ERRORS };
 }

@@ -27,7 +27,7 @@ console.log('transactions:', sent, '| cost in SOL:', Number(start - svm.getBalan
 // the deployed program must answer: run initialize through it
 const c = svm.getClock(); svm.warpToSlot(c.slot + 2n); // a program can be called from the slot after it is deployed
 const chain = makeChain(web3, { programId: out.programId.toBase58() });
-await net.send([chain.ix.initialize(payer.publicKey, { tiersBps: [50, 100, 150, 250], holdSecs: 2592000, sellFeeBps: 500, moveFeeBps: 500 })], [payer]);
+await net.send([chain.ix.initialize(payer.publicKey, { tiersBps: [50, 100, 150, 250] })], [payer]);
 const cfg = chain.decode.config(svm.getAccount(chain.pdas.config().toBase58()).data);
 let good = cfg.admin.equals(payer.publicKey) && cfg.tiersBps[3] === 250;
 // a player buys a creature, then the program is upgraded underneath them

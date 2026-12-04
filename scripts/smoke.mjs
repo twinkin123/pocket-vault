@@ -38,6 +38,6 @@ console.log('     waiting 30 seconds…'); await sleep(30000);
 await send('device key reinvests (no wallet signature)', [ix.reinvest(O, ids, D)], [device]);
 const left = await calm(() => conn.getBalance(D));
 await send('device ends its permission and returns its fee SOL', [ix.endSession(O, D), ix.fund(D, O, left - 5000)], [device]);
-await send('owner withdraws the Pocket to the wallet (5% fee)', [ix.withdraw(O, s.gameBalance, s.feeWallet)], [owner]);
+await send('owner withdraws the Pocket to the wallet (5% fee)', [ix.withdraw(O, s.gameBalance)], [owner]);
 const end = await state();
 console.log(s.gameBalance - before > 0 && end.gameBalance === 0 && end.creatures.some(x => x.id === id && x.lots[0].amount > c.value) ? 'SMOKE TEST PASSED' : 'SMOKE TEST FAILED');

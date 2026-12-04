@@ -35,7 +35,7 @@ const RAR={Common:{col:'#8fe0a0'},Rare:{col:'#8cc4ff'},Epic:{col:'#cfa6ff'},Lege
 const PRICE={Common:.1,Rare:1,Epic:3,Legendary:10};const worth=r=>PRICE[r];
 // LIVE: a program address is set, so the game uses the real Solana program instead of pretend SOL.
 const LIVE=!!CONFIG.programId,KEY=LIVE?'pv18live':'pv18';
-let HOLD=30,SELLFEE=.05; // days a stake is locked; the fee on withdrawing (the live game reads both from the program)
+const HOLD=30,SELLFEE=.05; // days a stake is locked; the fee on withdrawing. Both are fixed in the program
 const SPEED=LIVE?1:600,MAXSHOW=4; // the demo clock runs 600 times fast; the meadow shows the 4 most powerful creatures
 const GDAY=86400000/SPEED; // one game day, in real milliseconds
 const def=()=>({bal:0,wal:25,earned:0,pend:0,next:10,mons:[{u:1,sp:'panda',dep:.1,lv:1,on:true,xp:0,at:Date.now()-31*GDAY},{u:2,sp:'yeti',dep:1,lv:1,on:true,xp:0,at:Date.now()-12*GDAY}],seen:{panda:1,yeti:1},t:Date.now()});
@@ -164,7 +164,7 @@ const lam=x=>Math.round(x*LAMPORTS),spIdx=id=>SPECIES.findIndex(s=>s.id===id),me
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(s);});}
 async function liveInit(){if(chain)return;if(globalThis.__PV_CHAIN){chain=globalThis.__PV_CHAIN;conn={};return;}if(!globalThis.solanaWeb3)await loadScript('https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.4/lib/index.iife.min.js');chain=makeChain(globalThis.solanaWeb3,CONFIG);conn=new globalThis.solanaWeb3.Connection(CONFIG.rpcUrl,'confirmed');}
 async function liveSync(){if(!LIVE||!st.wallet||st.wallet.kind!=='sol')return;await liveInit();const who=me();if(!sess)sessLoad();const dk=sess&&sess.kp.publicKey,s=await chain.fetchState(conn,who,SPECIES.length,dk);if(!st.wallet||me()!==who)return;
-s.config.tiersBps.forEach((b,i)=>TIER[i+1]=b/1e4);HOLD=s.config.holdSecs/86400;SELLFEE=s.config.sellFeeBps/1e4;
+s.config.tiersBps.forEach((b,i)=>TIER[i+1]=b/1e4);
 s.species.forEach(x=>{const sp=SPECIES[x.id];if(sp)LIVEPRICE[sp.id]=x.price/LAMPORTS;});
 st.bal=s.gameBalance/LAMPORTS;st.wal=s.balance/LAMPORTS;{const wb=s.balance/LAMPORTS;st.wallet=Object.assign({},st.wallet,{bal:wb>=100?wb.toFixed(2):wb.toFixed(4),balErr:0});}
 st.mons=s.creatures.filter(c=>SPECIES[c.id]).map(c=>({u:c.id+1,sp:SPECIES[c.id].id,dep:c.value/LAMPORTS,base:c.basePrice/LAMPORTS,on:c.value>0,at:Date.now(),lv:1,xp:0,lots:c.lots.map(l=>({a:l.amount/LAMPORTS,at:l.readyAt*1000-HOLD*GDAY}))}));

@@ -9,17 +9,17 @@ let fails = 0; const ok = (name, cond, extra = '') => { if (!cond) fails++; cons
 
 const owner = web3.Keypair.generate().publicKey, admin = web3.Keypair.generate().publicKey, device = web3.Keypair.generate().publicKey;
 // 1. instruction bytes match what the Rust program expects
-ok('data initialize', hex(chain.ix.initialize(admin, { tiersBps: [50, 100, 150, 250], holdSecs: 2592000, sellFeeBps: 500, moveFeeBps: 500 }).data) === L['data.initialize']);
+ok('data initialize', hex(chain.ix.initialize(admin, { tiersBps: [50, 100, 150, 250] }).data) === L['data.initialize']);
 ok('data add_species', hex(chain.ix.addSpecies(admin, 7, 1_000_000_000).data) === L['data.add_species']);
 ok('data add_value', hex(chain.ix.addValue(owner, 3, 123_456_789_012, 456_789).data) === L['data.add_value']);
-ok('data withdraw', hex(chain.ix.withdraw(owner, 7, null).data) === L['data.withdraw']);
+ok('data withdraw', hex(chain.ix.withdraw(owner, 7).data) === L['data.withdraw']);
 ok('data start_session', hex(chain.ix.startSession(owner, L['sample.session_key'], 604800).data) === L['data.start_session']);
 ok('data buy', hex(chain.ix.buy(owner, 0, 250_000_000).data) === L['data.buy']);
 
 // 2. account data written by the Rust program decodes to the same values
 const bytes = h => Uint8Array.from(Buffer.from(h, 'hex'));
 const c = chain.decode.config(bytes(L['sample.Config']));
-ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.holdSecs === 2592000 && c.sellFeeBps === 500 && c.moveFeeBps === 400 && c.totalPrincipal === 14_100_000_000 && c.paused === true && c.vaultBump === 254 && c.rewardsBump === 253 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
+ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.totalPrincipal === 14_100_000_000 && c.paused === true && c.vaultBump === 254 && c.rewardsBump === 253 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
 const s = chain.decode.species(bytes(L['sample.Species']));
 ok('decode Species', s.id === 12 && s.price === 3_000_000_000 && s.onSale === true && s.bump === 250, JSON.stringify(s));
 const p = chain.decode.player(bytes(L['sample.Player']));
@@ -52,13 +52,13 @@ const sp = 5, from = 2, to = 9;
 const inviter = web3.Keypair.generate().publicKey;
 const REFS = { my_ref: chain.pdas.ref(owner), ref_config: chain.pdas.refConfig(), referrer_ref: chain.pdas.ref(inviter) };
 const cases = {
-  Initialize: [chain.ix.initialize(admin, { tiersBps: [50, 100, 150, 250], holdSecs: 1, sellFeeBps: 1, moveFeeBps: 1 }), { admin }],
+  Initialize: [chain.ix.initialize(admin, { tiersBps: [50, 100, 150, 250] }), { admin }],
   AdminOnly: [chain.ix.setPaused(admin, true), { admin }],
-  'AdminOnly ': [chain.ix.setParams(admin, { tiersBps: [1, 2, 3, 4], holdSecs: 1, sellFeeBps: 1, moveFeeBps: 1 }), { admin }],
+  'AdminOnly ': [chain.ix.setParams(admin, { tiersBps: [1, 2, 3, 4] }), { admin }],
   AddSpecies: [chain.ix.addSpecies(admin, sp, 5), { admin, species: chain.pdas.species(sp) }],
   UpdateSpecies: [chain.ix.updateSpecies(admin, sp, 5, true), { admin, species: chain.pdas.species(sp) }],
   Register: [chain.ix.register(owner), { owner }],
-  Withdraw: [chain.ix.withdraw(owner, 5, inviter), { owner, fee_wallet: inviter }],
+  Withdraw: [chain.ix.withdraw(owner, 5), { owner }],
   StartSession: [chain.ix.startSession(owner, device, 60), { owner }],
   EndSession: [chain.ix.endSession(owner, device), { owner, authority: device }],
   // signed by the device key, acting for `owner`
@@ -73,10 +73,9 @@ const cases = {
   // signed by the owner's own wallet: authority defaults to the owner
   FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
-  SetFeeWallet: [chain.ix.setFeeWallet(admin, inviter), { admin }],
   PayPromoter: [chain.ix.payPromoter(admin, owner, 5), { admin, promoter: owner }],
 };
-const fixed = { fee_config: chain.pdas.feeConfig(), config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
+const fixed = { config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
 for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
   const name = nameRaw.trim(), f = structs[name]; const problems = [];
   if (!f) { ok('accounts ' + name, false, 'struct not found'); continue; }
@@ -91,9 +90,7 @@ for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
 }
 ok('all ' + Object.keys(structs).length + ' Rust account structs are covered', Object.keys(structs).every(n => Object.keys(cases).some(k => k.trim() === n)), Object.keys(structs).join());
 
-ok('data set_fee_wallet', hex(chain.ix.setFeeWallet(admin, L['sample.session_key']).data) === L['data.set_fee_wallet']);
-ok('decode FeeConfig', chain.decode.feeConfig(Buffer.from(L['sample.FeeConfig'], 'hex')).wallet.toBase58() === L['sample.session_key']);
-ok('with no fee wallet set, withdraw leaves the fee wallet out', (() => { const k = chain.ix.withdraw(owner, 5, null).keys; return k[k.length - 1].pubkey.toBase58() === L.program_id && k[k.length - 2].pubkey.equals(chain.pdas.feeConfig()); })());
+ok('withdraw sends the fee to the treasury and takes no other fee account', (() => { const k = chain.ix.withdraw(owner, 5).keys; return k.length === 4 && k[3].pubkey.equals(chain.pdas.treasury()) && k[3].isWritable; })());
 ok('collect and reinvest pass the creatures as extra writable accounts', (() => { const k = chain.ix.collect(owner, [3, 7]).keys, r = chain.ix.reinvest(owner, [3], device).keys; return k.length === 7 && k[5].pubkey.equals(chain.pdas.creature(owner, 3)) && k[6].isWritable && r[r.length - 1].pubkey.equals(chain.pdas.creature(owner, 3)) && r[0].pubkey.equals(device) && r[0].isSigner; })());
 
 ok('decode Config: rate index and totals', c.rateIndex.join() === '1000,2000,3000,5000' && c.indexAt === 1_800_000_000 && c.totalPaid === 123_456_789 && c.players === 42, JSON.stringify(c));

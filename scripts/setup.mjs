@@ -21,7 +21,7 @@ if (!programId || programId === true) { console.error('Missing --program <PROGRA
 // Same order as the game's creature list: 6 Common, 7 Rare, 5 Epic, 3 Legendary.
 const PRICES_SOL = [...Array(6).fill(0.1), ...Array(7).fill(1), ...Array(5).fill(3), ...Array(3).fill(10)];
 // Daily rates for a team of 1, 2, 3 and 4, in hundredths of a percent.
-const PARAMS = { tiersBps: [50, 100, 150, 250], holdSecs: 30 * 86400, sellFeeBps: 500, moveFeeBps: 500 };
+const PARAMS = { tiersBps: [50, 100, 150, 250] }; // daily rates. The 30-day lock and the 5% withdrawal fee are fixed in the program
 
 // Referral share of each stake an invited player opens, by the size of that stake.
 // Sizes are in SOL because the program has no dollar price. These stand in for
@@ -47,7 +47,7 @@ console.log('Program ', programId);
 console.log('Network ', rpc);
 console.log('Admin   ', dry ? '(dry run)' : admin.publicKey.toBase58());
 
-if (!(await exists(chain.pdas.config()))) await send('initialize (rates, 30-day hold, 5% fees)', chain.ix.initialize(admin.publicKey, PARAMS));
+if (!(await exists(chain.pdas.config()))) await send('initialize (daily rates)', chain.ix.initialize(admin.publicKey, PARAMS));
 else console.log('skip: already initialized');
 
 for (let id = 0; id < PRICES_SOL.length; id++) {

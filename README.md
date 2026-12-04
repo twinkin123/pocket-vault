@@ -37,7 +37,7 @@ Three accounts that only the program can sign for:
 |---|---|---|
 | `vault` | Everything staked. Always equals the sum of all stakes. | Only `unlock`, into that player's Pocket. No admin function. |
 | `rewards` | The pool earnings are paid from. Anyone can fund it. | Only `collect` and `reinvest`. If it is empty, earnings wait; they are never paid from the vault. |
-| `treasury` | Withdrawal fees (unless a fee wallet is set) and anything the admin adds. | Referral claims, promoter payments and the admin's fee withdrawals. |
+| `treasury` | Every withdrawal fee, and anything the admin adds. | Referral claims, promoter payments and the admin's fee withdrawals. |
 
 A player's Pocket is held on their own player account.
 
@@ -45,14 +45,16 @@ A player's Pocket is held on their own player account.
 
 One admin wallet, set at `initialize`:
 
-- `set_params`: daily rates (at most 2.5% a day), the withdrawal fee (at most 10%) and the hold time (at most a year). A rate change only affects the time after it. A new hold time only applies to stakes made after it.
+- `set_params`: the four daily rates (at most 2.5% a day). A rate change only affects the time after it.
 - `set_paused`: pause buying and powering up. Collecting, reinvesting, unlocking and withdrawing are never paused.
 - `add_species` / `update_species`: the shop and its prices.
 - `set_referral`: the invite share table (at most 15%).
-- `set_fee_wallet`: send withdrawal fees straight to a wallet instead of the treasury.
 - `withdraw_fees` / `pay_promoter`: take SOL out of the treasury, to the admin or to a named wallet.
 
 The admin cannot take from the vault, the rewards pool or any player's Pocket.
+The 30-day lock and the 5% withdrawal fee are constants in the program
+(`HOLD_SECS`, `WITHDRAW_FEE_BPS`): no instruction can change them, and the
+fee always goes to the treasury.
 The admin wallet is, however, also the program's upgrade authority, which can
 replace the whole program. Before any real launch that authority should sit
 behind a multisig or a timelock, or be given up.
@@ -63,7 +65,7 @@ behind a multisig or a timelock, or be given up.
 game/        the game: index.html, game.js (rules and screens), chain.js (talks to the program), config.js
 contracts/   the Solana program (Anchor 1.2.2): programs/pocket_vault/src/lib.rs
 build/       the built program, pocket_vault.so
-scripts/     admin tools: deploy, setup, set-fee-wallet, pay-promoter, smoke
+scripts/     admin tools: deploy, setup, pay-promoter, smoke
 tests/       client checks, program tests and a deploy rehearsal
 ```
 
@@ -106,10 +108,9 @@ cargo-build-sbf                 # then copy target/deploy/pocket_vault.so to bui
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.
 
-Admin tools afterwards:
+Admin tool afterwards:
 
 ```
-node scripts/set-fee-wallet.mjs --program <ID> --key <admin key> --wallet <address>   # or --wallet treasury
 node scripts/pay-promoter.mjs   --program <ID> --key <admin key> --to <address> --sol 3 [--topup]
 ```
 
