@@ -213,6 +213,13 @@ box-shadow:0 0 0 6px #6a4fe0,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.5),0
 .ln{display:flex;justify-content:space-between;font-weight:800;padding:2px 0}.ln.sub{color:var(--sub)}.ln.big2{font-weight:900;font-size:20px;margin-top:4px}
 .row .y i.rdy{color:#b77a00}
 .warn{margin:8px 0 0;background:#fff4cf;color:#5a4300;border-radius:12px;padding:8px 12px;font-weight:800;font-size:13.5px;line-height:1.35}
+/* rarity tabs in the shop and the creatures list */
+.tabs{display:flex;gap:6px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.tabs::-webkit-scrollbar{display:none}
+.tab{flex:1 0 auto;min-height:46px;padding:6px 12px;border-radius:14px;background:#fff;border:2px solid #dcd8f2;box-shadow:0 3px 0 #dcd8f2;font-weight:900;font-size:14.5px;white-space:nowrap;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.tab i{font-style:normal;font-size:11.5px;font-weight:800;color:var(--sub)}
+.tab.on{background:var(--tc,#e9e6f7);border-color:#1b1740;box-shadow:0 3px 0 #1b1740}.tab.on i{color:#1b1740;opacity:.75}
+.lab.grp{display:flex;align-items:center;gap:8px;margin-top:14px}.lab.grp::before{content:'';width:12px;height:12px;border-radius:4px;background:var(--tc);border:2px solid #1b1740}
+@media(max-width:360px){.tab{padding:6px 8px;font-size:13px}}
 </style>
 </head>
 <body>
