@@ -24,11 +24,12 @@ Other rules:
 
 - There is no deposit step and no team to pick.
 - A creature holds at most 32 stakes at once.
-- 11 creature lines in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
-- Each line has three forms. A creature evolves at 5x and 20x the price it was bought at.
+- 15 creatures in four rarities, priced 0.1, 1, 3 and 10 SOL. One of each per player.
+- 11 of them are Meshtint lines with three models each; four originals (Peeper, Snapper,
+  Nocta, Skully) have one model each, so their later forms are the same body with a new
+  colour, add-ons and an aura. Every creature evolves at 5x and 20x the price it was bought at.
   Evolving is looks only: earnings depend on power, not form. The form follows the creature's
   current power, so unlocking power can take it back to an earlier form.
-- Bronze, Silver and Gold are looks reached at 5, 25 and 100 SOL of power. They do not change earnings.
 - **Invites.** The inviter is owed 5% to 15% of each stake a friend makes, by its size. The friend gets the full power they paid for. The share is paid from the treasury into the inviter's Pocket when they claim it; if the treasury is short it pays what it has and the rest stays owed.
 - **Device key.** Inside a player's first wallet approval the game gives a key kept on their device permission to act for 7 days. That key can only reinvest and unlock, so those need no wallet popup (collect needs no signature from the player at all). It can never buy, power up or withdraw.
 
@@ -110,7 +111,8 @@ python3 build.py <Pack 02 .unitypackage> <Pack 03 .unitypackage>
 python3 portraits.py
 ```
 
-That writes the models and textures into `game/mon/` and the pictures into `game/por/`. Check the packs' licence covers
+That writes the models and textures into `game/mon/` and the pictures into `game/por/`.
+The four original creatures (Chicken, Crab, Bat, Skull) are free models kept in the repository. Check the packs' licence covers
 your use (a web game built outside Unity, and a game involving crypto) before launch.
 
 ## Deploying to a test network
@@ -121,7 +123,7 @@ your use (a web game built outside Unity, and a game involving crypto) before la
    upgrade of it.)
 2. `node scripts/deploy.mjs --key <admin key file>` deploys `build/pocket_vault.so`.
 3. `node scripts/setup.mjs --program <PROGRAM_ID> --key <admin key file> --fund 1`
-   sets the rules, adds the 11 creatures, switches invites on and funds the
+   sets the rules, adds the 15 creatures, switches invites on and funds the
    rewards pool. Add `--dry` to see the plan without sending anything.
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.

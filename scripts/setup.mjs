@@ -19,8 +19,9 @@ const programId = arg('program'), dry = !!arg('dry'), rpc = arg('rpc') || 'https
 if (!programId || programId === true) { console.error('Missing --program <PROGRAM_ID>'); process.exit(1); }
 
 // Same order as the game's creature list (SPECIES in game.js): Flower, Bomb (Common), Sunflower Fairy, Hermit Crab (Rare),
-// Wolf, Snake (Epic), Fire Dragon (Legendary), then Dog, Mole, Cactus (Common) and Electric Cat (Rare).
-const PRICES_SOL = [0.1, 0.1, 1, 1, 3, 3, 10, 0.1, 0.1, 0.1, 1];
+// Wolf, Snake (Epic), Fire Dragon (Legendary), then Dog, Mole, Cactus (Common) and Electric Cat (Rare),
+// then the four original creatures: Peeper, Snapper (Common), Nocta (Epic), Skully (Legendary).
+const PRICES_SOL = [0.1, 0.1, 1, 1, 3, 3, 10, 0.1, 0.1, 0.1, 1, 0.1, 0.1, 3, 10];
 // Daily rates for a team of 1, 2, 3 and 4, in hundredths of a percent.
 const PARAMS = { tiersBps: [50, 100, 150, 250] }; // daily rates. The 30-day lock and the 5% withdrawal fee are fixed in the program
 
