@@ -1,0 +1,16 @@
+[toolchain]
+anchor_version = "1.2.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+pocket_vault = "8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6"
+
+[programs.devnet]
+pocket_vault = "8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/id.json"

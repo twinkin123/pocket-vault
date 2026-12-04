@@ -1,0 +1,9 @@
+node_modules/
+contracts/target/
+# Keys never go in the repo
+build/pocket_vault-keypair.json
+*-keypair.json
+*admin*.json
+*.deploy-buffer.json
+.env
+.DS_Store

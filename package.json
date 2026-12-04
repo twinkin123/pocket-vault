@@ -1,0 +1,18 @@
+{
+  "name": "pocket-vault",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tests/test-chain.mjs",
+    "setup:dry": "node scripts/setup.mjs --program 8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6 --dry",
+    "test:program": "node tests/test-program.mjs",
+    "test:deploy": "node tests/test-deploy.mjs"
+  },
+  "dependencies": {
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "litesvm": "^1.6.3"
+  }
+}
