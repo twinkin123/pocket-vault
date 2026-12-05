@@ -100,7 +100,7 @@ export function makeChain(web3, cfg) {
     // In these two, `auth` is whoever signs: the owner's wallet, or the device key.
     // Each stake's earnings go back into that same stake.
     reinvest: (owner, ids, auth = owner) => make('reinvest',
-      [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.vault()), ...ids.map(i => W(pdas.creature(owner, i)))]),
+      [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), ...ids.map(i => W(pdas.creature(owner, i)))]),
     // Moves every stake on the creature whose lock is over into the Pocket. No fee.
     unlock: (owner, id, auth = owner) => make('unlock',
       [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.creature(owner, id)), W(pdas.vault()), R(SYS)]),
