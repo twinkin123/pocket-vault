@@ -18,10 +18,14 @@
 //!
 //! Earning. Every stake earns. The daily rate depends on how many of the
 //! player's creatures "count" (power at least the price they were bought
-//! at): tier 1 to 4, with at least tier 1 while anything is staked. Rates can
-//! be changed by the admin (the only rule that can be), but a change only affects the time after it (see
+//! at): tier 1 to 4, with at least tier 1 while anything is staked. The rates
+//! are set once at `initialize` and can never be changed (see
 //! `math::index_now`). A stake keeps earning after its lock ends, until it is
 //! unlocked.
+//!
+//! Fixed rules. The 21-day lock, the 5% withdrawal fee, the daily rates and the
+//! invite shares cannot be changed by anyone. The admin can only add creatures
+//! to the shop, reprice or retire them, and withdraw the treasury.
 //!
 //! Where the money sits. Three accounts that only this program can sign for:
 //!   vault    : everything staked. Always equals the sum of all stakes. No
@@ -56,12 +60,17 @@ use anchor_lang::system_program::{self, Transfer};
 declare_id!("8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6");
 
 /// Fixed rules. Nobody, the admin included, can change these.
-pub const HOLD_SECS: i64 = 30 * 86_400; // every stake is locked for 30 days
+pub const HOLD_SECS: i64 = 21 * 86_400; // every stake is locked for 21 days
 pub const WITHDRAW_FEE_BPS: u16 = 500; // 5% on withdrawing to a wallet, the only fee
 
-/// Hard limits that the admin cannot go past.
+/// Invite shares, fixed: nothing in a stake below 0.1 SOL, then 5%, 7%, 8%, 10% and 15% of each stake by
+/// its size, with the tiers changing above 65, 130, 650 and 1,300 SOL.
+pub const REF_MIN_STAKE: u64 = 100_000_000;
+pub const REF_BOUNDS: [u64; 4] = [65_000_000_000, 130_000_000_000, 650_000_000_000, 1_300_000_000_000];
+pub const REF_BPS: [u16; 5] = [500, 700, 800, 1_000, 1_500];
+
+/// The highest daily rate `initialize` accepts.
 pub const MAX_RATE_BPS: u16 = 250; // 2.5% a day
-pub const MAX_REF_BPS: u16 = 1_500; // a referral share can never be more than 15% of a stake
 /// How many rate tiers there are: one, two, three, and four or more creatures.
 pub const TEAM_SIZE: usize = 4;
 /// The most stakes one creature can hold at once. Unlock some to make room.
@@ -142,33 +151,10 @@ pub mod pocket_vault {
         c.index_at = Clock::get()?.unix_timestamp;
         c.total_paid = 0;
         c.players = 0;
-        c.paused = false;
         c.vault_bump = ctx.bumps.vault;
         c.rewards_bump = ctx.bumps.rewards;
         c.treasury_bump = ctx.bumps.treasury;
         c.bump = ctx.bumps.config;
-        Ok(())
-    }
-
-    /// Admin: change the daily rates, within the hard limit. A change only
-    /// affects the time after it. The lock time and the withdrawal fee are
-    /// fixed and cannot be changed.
-    pub fn set_params(
-        ctx: Context<AdminOnly>,
-        tiers_bps: [u16; 4],
-    ) -> Result<()> {
-        check_rates(&tiers_bps)?;
-        let c = &mut ctx.accounts.config;
-        // Close the books at the old rates first: everything earned up to now
-        // stays earned at the rate that applied when it was earned.
-        c.settle_index(Clock::get()?.unix_timestamp);
-        c.tiers_bps = tiers_bps;
-        Ok(())
-    }
-
-    /// Admin: pause buying and adding value. Collecting and selling always work.
-    pub fn set_paused(ctx: Context<AdminOnly>, paused: bool) -> Result<()> {
-        ctx.accounts.config.paused = paused;
         Ok(())
     }
 
@@ -214,7 +200,7 @@ pub mod pocket_vault {
 
     /// Send SOL from the Pocket to the owner's wallet. This is the only way
     /// SOL reaches a wallet, and the only place a fee is taken. Only the
-    /// owner's wallet can do it, and it is never paused.
+    /// owner's wallet can do it.
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
         let p = &mut ctx.accounts.player;
@@ -248,19 +234,6 @@ pub mod pocket_vault {
         require!(who == p.owner || who == p.session_key, VaultError::NotAuthorized);
         p.session_key = Pubkey::default();
         p.session_expires = 0;
-        Ok(())
-    }
-
-    /// Admin: set (or change) the referral rates. `bounds` and `min_stake` are
-    /// in lamports. Changes apply to stakes made afterwards.
-    pub fn set_referral(ctx: Context<SetReferral>, min_stake: u64, bounds: [u64; 4], bps: [u16; 5]) -> Result<()> {
-        require!(bps.iter().all(|b| *b <= MAX_REF_BPS), VaultError::BadReferral);
-        require!(bounds.windows(2).all(|w| w[0] < w[1]) && min_stake <= bounds[0], VaultError::BadReferral);
-        let r = &mut ctx.accounts.ref_config;
-        r.min_stake = min_stake;
-        r.bounds = bounds;
-        r.bps = bps;
-        r.bump = ctx.bumps.ref_config;
         Ok(())
     }
 
@@ -310,18 +283,17 @@ pub mod pocket_vault {
     /// Pocket and the rest from the owner's wallet. If the player was
     /// invited, the inviter's share is recorded for them and paid from the
     /// treasury; the whole price goes into the vault as the creature's first
-    /// stake, locked for 30 days.
+    /// stake, locked for 21 days.
     pub fn buy(ctx: Context<Buy>, from_pocket: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
-        require!(!cfg.paused, VaultError::Paused);
         let species = &ctx.accounts.species;
         require!(species.on_sale, VaultError::NotOnSale);
         let price = species.price;
 
         let player = &mut ctx.accounts.player;
         pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, price, from_pocket)?;
-        referral_credit(price, &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
+        referral_credit(price, &player.owner, &ctx.accounts.my_ref, &mut ctx.accounts.referrer_ref)?;
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), price)?;
         player.update(cfg, now);
         player.kinds_owned = player.kinds_owned.checked_add(1).ok_or(VaultError::Overflow)?;
@@ -348,11 +320,10 @@ pub mod pocket_vault {
         require!(amount > 0, VaultError::ZeroAmount);
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
-        require!(!cfg.paused, VaultError::Paused);
 
         let player = &mut ctx.accounts.player;
         pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, amount, from_pocket)?;
-        referral_credit(amount, &player.owner, &ctx.accounts.my_ref, &ctx.accounts.ref_config, &mut ctx.accounts.referrer_ref)?;
+        referral_credit(amount, &player.owner, &ctx.accounts.my_ref, &mut ctx.accounts.referrer_ref)?;
         move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
@@ -611,7 +582,6 @@ fn referral_credit<'info>(
     amount: u64,
     player_owner: &Pubkey,
     my_ref: &UncheckedAccount<'info>,
-    ref_config: &Option<Account<'info, RefConfig>>,
     referrer_ref: &mut Option<Account<'info, RefInfo>>,
 ) -> Result<()> {
     // `my_ref` is at a fixed address for this player, so it cannot be left out
@@ -624,10 +594,9 @@ fn referral_credit<'info>(
     if me.referrer == Pubkey::default() {
         return Ok(());
     }
-    let cfg = ref_config.as_ref().ok_or(VaultError::ReferralMissing)?;
     let theirs = referrer_ref.as_mut().ok_or(VaultError::ReferralMissing)?;
     require!(theirs.owner == me.referrer, VaultError::ReferralMissing);
-    let share = math::fee(amount, math::ref_bps(amount, cfg.min_stake, &cfg.bounds, &cfg.bps));
+    let share = math::fee(amount, math::ref_bps(amount, REF_MIN_STAKE, &REF_BOUNDS, &REF_BPS));
     theirs.pending = add(theirs.pending, share)?;
     theirs.total = add(theirs.total, share)?;
     Ok(())
@@ -668,13 +637,12 @@ pub struct Config {
     /// Sum of every creature's value, in lamports. Should always equal the
     /// vault balance above the rent minimum.
     pub total_principal: u64,
-    pub paused: bool,
     pub vault_bump: u8,
     pub rewards_bump: u8,
     pub treasury_bump: u8,
     pub bump: u8,
     /// The rate index for a team of 1, 2, 3 and 4, as of `index_at`. See
-    /// `math::index_now`. Brought up to date whenever the rates change.
+    /// `math::index_now`. The rates are set once, at `initialize`.
     pub rate_index: [u64; 4],
     pub index_at: i64,
     /// Everything ever collected or reinvested by all players, in lamports.
@@ -692,15 +660,6 @@ impl Config {
         }
         let i = (n - 1) as usize;
         math::index_now(self.rate_index[i], self.tiers_bps[i], now.saturating_sub(self.index_at))
-    }
-
-    /// Bring the stored index up to `now` at the current rates. Called before
-    /// the rates change.
-    pub fn settle_index(&mut self, now: i64) {
-        for n in 1..=TEAM_SIZE as u8 {
-            self.rate_index[(n - 1) as usize] = self.index_for(n, now);
-        }
-        self.index_at = now;
     }
 }
 
@@ -739,20 +698,6 @@ pub struct Player {
     pub bump: u8,
 }
 
-/// The referral rates, set by the admin.
-#[account]
-#[derive(InitSpace)]
-pub struct RefConfig {
-    /// Stakes smaller than this pay no referral share.
-    pub min_stake: u64,
-    /// Tops of the first four tiers, in lamports.
-    pub bounds: [u64; 4],
-    /// The share for each of the five tiers, in basis points.
-    pub bps: [u16; 5],
-    pub bump: u8,
-}
-
-/// One per player who invites others or was invited.
 #[account]
 #[derive(InitSpace)]
 pub struct RefInfo {
@@ -822,7 +767,7 @@ pub struct Lot {
     pub pending: u64,
     /// The player's `acc` when this stake was last brought up to date.
     pub snap: u64,
-    /// When the stake can be unlocked: 30 days after it was made. Fixed for
+    /// When the stake can be unlocked: 21 days after it was made. Fixed for
     /// the life of the stake.
     pub ready_at: i64,
 }
@@ -874,13 +819,6 @@ pub struct Initialize<'info> {
     #[account(mut, seeds = [b"treasury"], bump)]
     pub treasury: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
-pub struct AdminOnly<'info> {
-    pub admin: Signer<'info>,
-    #[account(mut, seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
-    pub config: Account<'info, Config>,
 }
 
 #[derive(Accounts)]
@@ -943,25 +881,11 @@ pub struct EndSession<'info> {
 }
 
 #[derive(Accounts)]
-pub struct SetReferral<'info> {
-    #[account(mut)]
-    pub admin: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = admin @ VaultError::NotAdmin)]
-    pub config: Account<'info, Config>,
-    #[account(init_if_needed, payer = admin, space = 8 + RefConfig::INIT_SPACE, seeds = [b"refcfg"], bump)]
-    pub ref_config: Account<'info, RefConfig>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
 pub struct OpenReferrals<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
     #[account(init, payer = owner, space = 8 + RefInfo::INIT_SPACE, seeds = [b"ref", owner.key().as_ref()], bump)]
     pub ref_info: Account<'info, RefInfo>,
-    /// Referrals open only once the admin has set the rates.
-    #[account(seeds = [b"refcfg"], bump = ref_config.bump)]
-    pub ref_config: Account<'info, RefConfig>,
     /// The inviter's record, when one is named.
     #[account(mut)]
     pub referrer_ref: Option<Account<'info, RefInfo>>,
@@ -1006,7 +930,6 @@ pub struct Buy<'info> {
     /// CHECK: the address is checked by the seeds; the contents are read by hand.
     #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
     pub my_ref: UncheckedAccount<'info>,
-    pub ref_config: Option<Account<'info, RefConfig>>,
     #[account(mut)]
     pub referrer_ref: Option<Account<'info, RefInfo>>,
 }
@@ -1031,7 +954,6 @@ pub struct AddValue<'info> {
     /// CHECK: the address is checked by the seeds; the contents are read by hand.
     #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
     pub my_ref: UncheckedAccount<'info>,
-    pub ref_config: Option<Account<'info, RefConfig>>,
     #[account(mut)]
     pub referrer_ref: Option<Account<'info, RefInfo>>,
 }

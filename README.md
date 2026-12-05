@@ -13,12 +13,13 @@ SOL is involved. The economics (where earnings come from) are not decided; see
 
 | Action | What happens | Fee | Who signs |
 |---|---|---|---|
-| Buy / power up | SOL goes from the Pocket first, then the wallet, into the creature. Each payment is its own stake, locked for 30 days from the moment it is made. A later payment never changes an earlier stake's unlock time. | none | wallet |
+| Buy / power up | SOL goes from the Pocket first, then the wallet, into the creature. Each payment is its own stake, locked for 21 days from the moment it is made. A later payment never changes an earlier stake's unlock time. | none | wallet |
 | Earn | Every stake earns. The daily rate depends on how many of the player's creatures count: 0.5% / 1% / 1.5% / 2.5% for 1 / 2 / 3 / 4 or more. A creature counts while its power is at least its shop price. Anything staked earns at least the first rate. | | |
 | Collect | Earnings go into the player's Pocket. | none | anyone can trigger it |
 | Reinvest | Each stake's earnings are added to that same stake. No unlock time changes. | none | wallet or device key |
 | Unlock | Every stake on a creature whose lock is over moves to the Pocket. Until then it keeps earning. The creature is kept, even at zero power. | none | wallet or device key |
 | Withdraw | Pocket to wallet. The only way SOL reaches a wallet. | 5% | wallet |
+| Invites | The inviter is owed a share of every stake their friend makes (each buy and each power-up of 0.1 SOL or more): 5% / 7% / 8% / 10% / 15% by the stake's size, with tiers changing above 65, 130, 650 and 1,300 SOL. Never on reinvested earnings. The friend keeps the full power they paid for; the share is paid from the treasury into the inviter's Pocket when claimed. | none | anyone can trigger the claim |
 
 Other rules:
 
@@ -49,16 +50,15 @@ A player's Pocket is held on their own player account.
 
 One admin wallet, set at `initialize`:
 
-- `set_params`: the four daily rates (at most 2.5% a day). A rate change only affects the time after it.
-- `set_paused`: pause buying and powering up. Collecting, reinvesting, unlocking and withdrawing are never paused.
-- `add_species` / `update_species`: the shop and its prices.
-- `set_referral`: the invite share table (at most 15%).
+- `initialize`: once, at launch. Sets the four daily rates (at most 2.5% a day) for good.
+- `add_species` / `update_species`: the shop and its prices. Creatures already bought keep their price.
 - `withdraw_fees`: take SOL out of the treasury to the admin wallet (to pay a promoter, withdraw it and send it on).
 
 The admin cannot take from the vault, the rewards pool or any player's Pocket.
-The 30-day lock and the 5% withdrawal fee are constants in the program
-(`HOLD_SECS`, `WITHDRAW_FEE_BPS`): no instruction can change them, and the
-fee always goes to the treasury.
+Fixed for good, with no instruction that can change them: the 21-day lock and
+the 5% withdrawal fee (`HOLD_SECS`, `WITHDRAW_FEE_BPS`, the fee always going to
+the treasury), the invite shares (`REF_MIN_STAKE`, `REF_BOUNDS`, `REF_BPS`) and the
+daily rates once `initialize` has set them. There is no pause.
 The admin wallet is, however, also the program's upgrade authority, which can
 replace the whole program. Before any real launch that authority should sit
 behind a multisig or a timelock, or be given up.
@@ -123,7 +123,7 @@ your use (a web game built outside Unity, and a game involving crypto) before la
    upgrade of it.)
 2. `node scripts/deploy.mjs --key <admin key file>` deploys `build/pocket_vault.so`.
 3. `node scripts/setup.mjs --program <PROGRAM_ID> --key <admin key file> --fund 1`
-   sets the rules, adds the 15 creatures, switches invites on and funds the
+   sets the daily rates, adds the 15 creatures and funds the
    rewards pool. Add `--dry` to see the plan without sending anything.
 4. Put the program address in `game/config.js`.
 5. `node scripts/smoke.mjs` plays one round against the network.

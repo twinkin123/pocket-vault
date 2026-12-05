@@ -19,18 +19,16 @@ ok('data buy', hex(chain.ix.buy(owner, 0, 250_000_000).data) === L['data.buy']);
 // 2. account data written by the Rust program decodes to the same values
 const bytes = h => Uint8Array.from(Buffer.from(h, 'hex'));
 const c = chain.decode.config(bytes(L['sample.Config']));
-ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.totalPrincipal === 14_100_000_000 && c.paused === true && c.vaultBump === 254 && c.rewardsBump === 253 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
+ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.totalPrincipal === 14_100_000_000 && c.vaultBump === 254 && c.rewardsBump === 253 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
 const s = chain.decode.species(bytes(L['sample.Species']));
 ok('decode Species', s.id === 12 && s.price === 3_000_000_000 && s.onSale === true && s.bump === 250, JSON.stringify(s));
 const p = chain.decode.player(bytes(L['sample.Player']));
 ok('decode Player', p.owner.toBase58() === L['sample.key'] && p.kindsOwned === 8 && p.activeCount === 4 && p.activeValue === 14_100_000_000 && p.acc === 352_500_000 && p.indexMark === 1_800_000_000 && p.totalEarned === 99 && p.balance === 2_500_000_000 && p.sessionKey.toBase58() === L['sample.session_key'] && p.sessionExpires === 1_800_604_800 && p.bump === 249, JSON.stringify(p));
-const rc = chain.decode.refConfig(bytes(L['sample.RefConfig'])), ri = chain.decode.refInfo(bytes(L['sample.RefInfo']));
-ok('decode RefConfig', rc.minStake === 100_000_000 && rc.bounds.join() === '65000000000,130000000000,650000000000,1300000000000' && rc.bps.join() === '500,700,800,1000,1500' && rc.bump === 247);
+const ri = chain.decode.refInfo(bytes(L['sample.RefInfo']));
 ok('decode RefInfo', ri.owner.toBase58() === L['sample.key'] && ri.referrer.toBase58() === L['sample.session_key'] && ri.pending === 50_000_000 && ri.total === 750_000_000 && ri.friends === 3 && ri.bump === 246 && ri.hasReferrer);
-ok('data set_referral', hex(chain.ix.setReferral(owner, rc).data) === L['data.set_referral']);
 ok('data open_referrals', hex(chain.ix.openReferrals(owner, L['sample.session_key']).data) === L['data.open_referrals']);
-ok('referral share matches the program rule', chain.referralCut(100e9, rc) === 7e9 && chain.referralCut(65e9, rc) === 3.25e9 && chain.referralCut(99_999_999, rc) === 0 && chain.referralCut(2000e9, rc) === 300e9);
-ok('a left-out optional account is the program address', (() => { const k = chain.ix.buy(owner, 0).keys; return k[k.length - 1].pubkey.toBase58() === L.program_id && k[k.length - 2].pubkey.toBase58() === L.program_id && k[k.length - 3].pubkey.equals(chain.pdas.ref(owner)); })());
+ok('referral share matches the program rule', chain.referralCut(100e9, chain.REFERRAL) === 7e9 && chain.referralCut(65e9, chain.REFERRAL) === 3.25e9 && chain.referralCut(99_999_999, chain.REFERRAL) === 0 && chain.referralCut(2000e9, chain.REFERRAL) === 300e9);
+ok('a left-out optional account is the program address', (() => { const k = chain.ix.buy(owner, 0).keys; return k[k.length - 1].pubkey.toBase58() === L.program_id && k[k.length - 2].pubkey.equals(chain.pdas.ref(owner)); })());
 const cr = chain.decode.creature(bytes(L['sample.Creature']));
 ok('decode Creature', cr.owner.toBase58() === L['sample.key'] && cr.species === 12 && cr.basePrice === 3_000_000_000 && cr.value === 6_000_000_000 && cr.active === true && cr.carry === 77 && cr.bump === 248 && cr.lots.length === 2 && cr.lots[0].amount === 3_000_000_000 && cr.lots[0].pending === 11 && cr.lots[0].snap === 500 && cr.lots[0].readyAt === 1_799_000_000 && cr.lots[1].pending === 22 && cr.lots[1].readyAt === 1_799_500_000, JSON.stringify(cr));
 let threw = false; try { chain.decode.player(bytes(L['sample.Config'])); } catch (e) { threw = true; } ok('decode rejects the wrong account type', threw);
@@ -50,11 +48,9 @@ for (const m of src.matchAll(/pub struct (\w+)<'info> \{([\s\S]*?)\n\}/g)) {
 const A = pk => pk.toBase58();
 const sp = 5, from = 2, to = 9;
 const inviter = web3.Keypair.generate().publicKey;
-const REFS = { my_ref: chain.pdas.ref(owner), ref_config: chain.pdas.refConfig(), referrer_ref: chain.pdas.ref(inviter) };
+const REFS = { my_ref: chain.pdas.ref(owner), referrer_ref: chain.pdas.ref(inviter) };
 const cases = {
   Initialize: [chain.ix.initialize(admin, { tiersBps: [50, 100, 150, 250] }), { admin }],
-  AdminOnly: [chain.ix.setPaused(admin, true), { admin }],
-  'AdminOnly ': [chain.ix.setParams(admin, { tiersBps: [1, 2, 3, 4] }), { admin }],
   AddSpecies: [chain.ix.addSpecies(admin, sp, 5), { admin, species: chain.pdas.species(sp) }],
   UpdateSpecies: [chain.ix.updateSpecies(admin, sp, 5, true), { admin, species: chain.pdas.species(sp) }],
   Register: [chain.ix.register(owner), { owner }],
@@ -62,8 +58,7 @@ const cases = {
   StartSession: [chain.ix.startSession(owner, device, 60), { owner }],
   EndSession: [chain.ix.endSession(owner, device), { owner, authority: device }],
   // signed by the device key, acting for `owner`
-  SetReferral: [chain.ix.setReferral(admin, { minStake: 1, bounds: [2, 3, 4, 5], bps: [1, 2, 3, 4, 5] }), { admin, ref_config: chain.pdas.refConfig() }],
-  OpenReferrals: [chain.ix.openReferrals(owner, inviter), { owner, ref_info: chain.pdas.ref(owner), ref_config: chain.pdas.refConfig(), referrer_ref: chain.pdas.ref(inviter) }],
+  OpenReferrals: [chain.ix.openReferrals(owner, inviter), { owner, ref_info: chain.pdas.ref(owner), referrer_ref: chain.pdas.ref(inviter) }],
   ClaimReferral: [chain.ix.claimReferral(owner), { owner, ref_info: chain.pdas.ref(owner) }],
   Buy: [chain.ix.buy(owner, sp, 0, inviter), { ...REFS, owner, species: chain.pdas.species(sp), creature: chain.pdas.creature(owner, sp) }],
   AddValue: [chain.ix.addValue(owner, sp, 5, 0, inviter), { ...REFS, owner, creature: chain.pdas.creature(owner, sp) }],

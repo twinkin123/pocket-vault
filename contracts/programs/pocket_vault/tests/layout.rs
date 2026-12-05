@@ -2,7 +2,7 @@
 //! names and sample data, so the JavaScript client can be checked against them.
 use anchor_lang::prelude::*;
 use anchor_lang::{AccountSerialize, Discriminator, InstructionData};
-use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefConfig, RefInfo, Lot};
+use pocket_vault::{instruction as ix, Config, Creature, Player, Species, RefInfo, Lot};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{:02x}", x)).collect()
@@ -17,8 +17,6 @@ fn dump_layout() {
         };
     }
     disc!("ix.initialize", ix::Initialize);
-    disc!("ix.set_params", ix::SetParams);
-    disc!("ix.set_paused", ix::SetPaused);
     disc!("ix.add_species", ix::AddSpecies);
     disc!("ix.update_species", ix::UpdateSpecies);
     disc!("ix.register", ix::Register);
@@ -36,9 +34,7 @@ fn dump_layout() {
     disc!("acct.Species", Species);
     disc!("acct.Player", Player);
     disc!("acct.Creature", Creature);
-    disc!("acct.RefConfig", RefConfig);
     disc!("acct.RefInfo", RefInfo);
-    disc!("ix.set_referral", ix::SetReferral);
     disc!("ix.open_referrals", ix::OpenReferrals);
     disc!("ix.claim_referral", ix::ClaimReferral);
 
@@ -52,7 +48,7 @@ fn dump_layout() {
 
     let k = Pubkey::new_from_array([7u8; 32]);
     let mut b = vec![];
-    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], total_principal: 14_100_000_000, paused: true, vault_bump: 254, rewards_bump: 253, treasury_bump: 252, bump: 251, rate_index: [1_000, 2_000, 3_000, 5_000], index_at: 1_800_000_000, total_paid: 123_456_789, players: 42 }
+    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], total_principal: 14_100_000_000, vault_bump: 254, rewards_bump: 253, treasury_bump: 252, bump: 251, rate_index: [1_000, 2_000, 3_000, 5_000], index_at: 1_800_000_000, total_paid: 123_456_789, players: 42 }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Config\":\"{}\"", hex(&b)));
     let mut b = vec![];
@@ -67,12 +63,8 @@ fn dump_layout() {
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Creature\":\"{}\"", hex(&b)));
     let mut b = vec![];
-    RefConfig { min_stake: 100_000_000, bounds: [65_000_000_000, 130_000_000_000, 650_000_000_000, 1_300_000_000_000], bps: [500, 700, 800, 1000, 1500], bump: 247 }.try_serialize(&mut b).unwrap();
-    out.push(format!("\"sample.RefConfig\":\"{}\"", hex(&b)));
-    let mut b = vec![];
     RefInfo { owner: k, referrer: Pubkey::new_from_array([9u8; 32]), pending: 50_000_000, total: 750_000_000, friends: 3, bump: 246 }.try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.RefInfo\":\"{}\"", hex(&b)));
-    out.push(format!("\"data.set_referral\":\"{}\"", hex(&ix::SetReferral { min_stake: 100_000_000, bounds: [65_000_000_000, 130_000_000_000, 650_000_000_000, 1_300_000_000_000], bps: [500, 700, 800, 1000, 1500] }.data())));
     out.push(format!("\"data.open_referrals\":\"{}\"", hex(&ix::OpenReferrals { referrer: Pubkey::new_from_array([9u8; 32]) }.data())));
     out.push(format!("\"sample.session_key\":\"{}\"", Pubkey::new_from_array([9u8; 32])));
     out.push(format!("\"sample.key\":\"{}\"", k));

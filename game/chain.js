@@ -5,9 +5,11 @@
 //
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
-const IX = {"initialize": "afaf6d1f0d989bed", "set_params": "1beab2349302bb8d", "set_paused": "5b3c7dc0b0e1a6da", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "set_referral": "d5179d4ac798b608", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
-const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefConfig": "f69f9278982dd69d", "RefInfo": "eff548f37d03afbd"};
+const IX = {"initialize": "afaf6d1f0d989bed", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
+const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefInfo": "eff548f37d03afbd"};
 export const LAMPORTS = 1_000_000_000;
+// Invite shares, fixed in the program (REF_MIN_STAKE, REF_BOUNDS, REF_BPS): paid on every buy and power-up, never on reinvested earnings.
+export const REFERRAL = { minStake: 100_000_000, bounds: [65e9, 130e9, 650e9, 1300e9], bps: [500, 700, 800, 1000, 1500] };
 const INDEX_BASE = 2 ** 40; // where the program's rate index starts
 
 const hex = h => Uint8Array.from(h.match(/../g).map(b => parseInt(b, 16)));
@@ -54,13 +56,12 @@ export function makeChain(web3, cfg) {
     player: owner => find(text('player'), pk(owner).toBytes()),
     creature: (owner, id) => find(text('creature'), pk(owner).toBytes(), u8(id)),
     ref: owner => find(text('ref'), pk(owner).toBytes()),
-    refConfig: () => find(text('refcfg')),
   };
 
   const W = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: true });
   const R = (pubkey, isSigner = false) => ({ pubkey: pk(pubkey), isSigner, isWritable: false });
   const NONE = { pubkey: programId, isSigner: false, isWritable: false }; // how an optional account is left out
-  const refAccounts = (owner, referrer) => [R(pdas.ref(owner)), referrer ? R(pdas.refConfig()) : NONE, referrer ? W(pdas.ref(referrer)) : NONE];
+  const refAccounts = (owner, referrer) => [R(pdas.ref(owner)), referrer ? W(pdas.ref(referrer)) : NONE];
   const make = (name, keys, ...args) => new TransactionInstruction({ programId, keys, data: cat(hex(IX[name]), ...args) });
 
   // The order of accounts in each list must match the program exactly.
@@ -68,9 +69,6 @@ export function makeChain(web3, cfg) {
     initialize: (admin, { tiersBps }) => make('initialize',
       [W(admin, true), W(pdas.config()), W(pdas.vault()), W(pdas.rewards()), W(pdas.treasury()), R(SYS)],
       ...tiersBps.map(u16)),
-    setParams: (admin, { tiersBps }) => make('set_params',
-      [R(admin, true), W(pdas.config())], ...tiersBps.map(u16)),
-    setPaused: (admin, paused) => make('set_paused', [R(admin, true), W(pdas.config())], u8(paused ? 1 : 0)),
     addSpecies: (admin, id, priceLamports) => make('add_species',
       [W(admin, true), R(pdas.config()), W(pdas.species(id)), R(SYS)], u8(id), u64(priceLamports)),
     updateSpecies: (admin, id, priceLamports, onSale) => make('update_species',
@@ -92,10 +90,8 @@ export function makeChain(web3, cfg) {
     addValue: (owner, id, lamports, fromPocket = 0, referrer = null) => make('add_value',
       [W(owner, true), W(pdas.config()), W(pdas.player(owner)), W(pdas.creature(owner, id)), W(pdas.vault()), R(SYS), ...refAccounts(owner, referrer)], u64(lamports), u64(fromPocket)),
     // Referrals. openReferrals creates a player's referral record; name the inviter here or never.
-    setReferral: (admin, p) => make('set_referral', [W(admin, true), R(pdas.config()), W(pdas.refConfig()), R(SYS)],
-      u64(p.minStake), ...p.bounds.map(u64), ...p.bps.map(u16)),
     openReferrals: (owner, referrer = null) => make('open_referrals',
-      [W(owner, true), W(pdas.ref(owner)), R(pdas.refConfig()), referrer ? W(pdas.ref(referrer)) : NONE, R(SYS)], referrer ? pk(referrer).toBytes() : new Uint8Array(32)),
+      [W(owner, true), W(pdas.ref(owner)), referrer ? W(pdas.ref(referrer)) : NONE, R(SYS)], referrer ? pk(referrer).toBytes() : new Uint8Array(32)),
     // No signature from the player: anyone can send these two, and the SOL can only go to that player's Pocket.
     // Referral earnings are paid from the treasury; if it is short, it pays what it has and the rest stays owed.
     claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config()), W(pdas.treasury()), R(SYS)]),
@@ -117,10 +113,9 @@ export function makeChain(web3, cfg) {
 
   const check = (r, name) => { if (r.tag() !== ACCT[name]) throw new Error('Not a ' + name + ' account'); };
   const decode = {
-    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], totalPrincipal: r.u64(), paused: r.bool(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
+    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], totalPrincipal: r.u64(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
     species: data => { const r = reader(data); check(r, 'Species'); return { id: r.u8(), price: r.u64(), onSale: r.bool(), bump: r.u8() }; },
     player: data => { const r = reader(data); check(r, 'Player'); return { owner: new PublicKey(r.key()), kindsOwned: r.u8(), activeCount: r.u8(), activeValue: r.u64(), acc: r.u64(), indexMark: r.u64(), totalEarned: r.u64(), balance: r.u64(), sessionKey: new PublicKey(r.key()), sessionExpires: r.i64(), bump: r.u8() }; },
-    refConfig: data => { const r = reader(data); check(r, 'RefConfig'); return { minStake: r.u64(), bounds: [r.u64(), r.u64(), r.u64(), r.u64()], bps: [r.u16(), r.u16(), r.u16(), r.u16(), r.u16()], bump: r.u8() }; },
     refInfo: data => { const r = reader(data); check(r, 'RefInfo'); const o = { owner: new PublicKey(r.key()), referrer: new PublicKey(r.key()), pending: r.u64(), total: r.u64(), friends: r.u32(), bump: r.u8() }; o.hasReferrer = !o.referrer.equals(PublicKey.default); return o; },
     creature: data => { const r = reader(data); check(r, 'Creature'); const o = { owner: new PublicKey(r.key()), species: r.u8(), basePrice: r.u64(), value: r.u64(), active: r.bool(), carry: r.u64(), bump: r.u8(), lots: [] }; for (let n = r.u32(); n > 0; n--) o.lots.push({ amount: r.u64(), pending: r.u64(), snap: r.u64(), readyAt: r.i64() }); return o; },
   };
@@ -128,7 +123,7 @@ export function makeChain(web3, cfg) {
   // Everything the game needs for one player, read in two network calls.
   async function fetchState(connection, owner, speciesCount, deviceKey) {
     const ids = Array.from({ length: speciesCount }, (_, i) => i);
-    const keys = [pdas.config(), pdas.rewards(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), pdas.refConfig(), ...(deviceKey ? [pk(deviceKey)] : [])];
+    const keys = [pdas.config(), pdas.rewards(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), ...(deviceKey ? [pk(deviceKey)] : [])];
     const infos = [];
     for (let i = 0; i < keys.length; i += 100) infos.push(...await connection.getMultipleAccountsInfo(keys.slice(i, i + 100)));
     const [cfgInfo, rewardsInfo, playerInfo, walletInfo] = infos;
@@ -138,8 +133,8 @@ export function makeChain(web3, cfg) {
     ids.forEach(i => { const c = infos[4 + i]; if (c) creatures.push(Object.assign({ id: i }, decode.creature(c.data))); const s = infos[4 + speciesCount + i]; if (s) species.push(decode.species(s.data)); });
     return { config, player: playerInfo ? decode.player(playerInfo.data) : null, creatures, species,
       ref: infos[4 + 2 * speciesCount] ? decode.refInfo(infos[4 + 2 * speciesCount].data) : null,
-      refConfig: infos[5 + 2 * speciesCount] ? decode.refConfig(infos[5 + 2 * speciesCount].data) : null,
-      deviceLamports: deviceKey && infos[6 + 2 * speciesCount] ? infos[6 + 2 * speciesCount].lamports : 0,
+      refConfig: REFERRAL,
+      deviceLamports: deviceKey && infos[5 + 2 * speciesCount] ? infos[5 + 2 * speciesCount].lamports : 0,
       balance: walletInfo ? walletInfo.lamports : 0, // SOL in the wallet itself
       gameBalance: playerInfo ? decode.player(playerInfo.data).balance : 0,
       rewardsSpendable: Math.max(0, (rewardsInfo ? rewardsInfo.lamports : 0) - config.rentMin) };
@@ -211,7 +206,7 @@ export function makeChain(web3, cfg) {
   }
 
   // The inviter's share of one stake, in lamports. Same rule as the program.
-  function referralCut(lamports, rc) {
+  function referralCut(lamports, rc = REFERRAL) {
     if (!rc || lamports < rc.minStake) return 0;
     const bps = rc.bps[rc.bounds.filter(b => lamports > b).length];
     return Number(BigInt(lamports) * BigInt(bps) / 10000n);
@@ -227,5 +222,5 @@ export function makeChain(web3, cfg) {
     return 'That did not go through. Please try again.';
   }
 
-  return { programId, pdas, ix, decode, fetchState, send, sendWithKey, endAndSweep, keys, referralCut, fetchStats, pendingNow, accNow, lotPending, explain, ERRORS };
+  return { programId, pdas, ix, decode, fetchState, send, sendWithKey, endAndSweep, keys, referralCut, REFERRAL, fetchStats, pendingNow, accNow, lotPending, explain, ERRORS };
 }

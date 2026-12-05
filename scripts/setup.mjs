@@ -1,5 +1,5 @@
 // One-time setup after the program is deployed.
-// It opens the three money accounts, adds the 21 creatures to the shop with
+// It opens the three money accounts, sets the daily rates (for good), adds the 15 creatures to the shop with
 // their prices, and can put SOL into the rewards pool.
 //
 //   node scripts/setup.mjs --program <PROGRAM_ID> --key ~/.config/solana/id.json
@@ -23,12 +23,8 @@ if (!programId || programId === true) { console.error('Missing --program <PROGRA
 // then the four original creatures: Peeper, Snapper (Common), Nocta (Epic), Skully (Legendary).
 const PRICES_SOL = [0.1, 0.1, 1, 1, 3, 3, 10, 0.1, 0.1, 0.1, 1, 0.1, 0.1, 3, 10];
 // Daily rates for a team of 1, 2, 3 and 4, in hundredths of a percent.
-const PARAMS = { tiersBps: [50, 100, 150, 250] }; // daily rates. The 30-day lock and the 5% withdrawal fee are fixed in the program
+const PARAMS = { tiersBps: [50, 100, 150, 250] }; // daily rates, set once and never changeable. The 21-day lock, the 5% fee and the invite shares are fixed in the program
 
-// Referral share of each stake an invited player opens, by the size of that stake.
-// Sizes are in SOL because the program has no dollar price. These stand in for
-// $10 / $5,000 / $10,000 / $50,000 / $100,000 at roughly $77 a SOL: change them to suit.
-const REFERRAL = { minStakeSol: 0.1, boundsSol: [65, 130, 650, 1300], bps: [500, 700, 800, 1000, 1500] };
 
 const chain = makeChain(web3, { programId });
 let admin;
@@ -56,8 +52,5 @@ for (let id = 0; id < PRICES_SOL.length; id++) {
   if (await exists(chain.pdas.species(id))) { console.log('skip: creature', id, 'already in the shop'); continue; }
   await send('add creature ' + id + ' at ' + PRICES_SOL[id] + ' SOL', chain.ix.addSpecies(admin.publicKey, id, Math.round(PRICES_SOL[id] * LAMPORTS)));
 }
-if (!(await exists(chain.pdas.refConfig()))) await send('set referral rates (5% to 15% of each stake)', chain.ix.setReferral(admin.publicKey,
-  { minStake: Math.round(REFERRAL.minStakeSol * LAMPORTS), bounds: REFERRAL.boundsSol.map(x => Math.round(x * LAMPORTS)), bps: REFERRAL.bps }));
-else console.log('skip: referral rates already set');
 if (fund > 0) await send('fund the rewards pool with ' + fund + ' SOL', chain.ix.fundRewards(admin.publicKey, Math.round(fund * LAMPORTS)));
 console.log(dry ? 'Dry run finished. Nothing was sent.' : 'Setup finished. Put the program ID into game/config.js.');
