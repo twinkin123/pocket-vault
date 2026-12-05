@@ -1,0 +1,97 @@
+ok   rates above 2.5% a day are refused (6012)
+ok   initialize
+ok     it opened the vault and the treasury with their rent minimums
+ok   a second initialize is refused
+ok   add creatures 0, 1, 2, 3 (0.1 SOL), 6 (1 SOL) and 13 (3 SOL) to the shop
+ok   a stranger cannot add a creature
+ok   the vault is topped up with 40 SOL by plain transfer
+ok   register
+ok   buy a 1 SOL creature from the wallet
+ok     the wallet paid the price, and it went straight into the vault
+ok     it is one stake, it counts, and it started now
+ok   buying the same creature twice is refused
+ok   nobody else can buy for you
+ok   after 2 days at 0.5% a day, 0.01 SOL is waiting
+ok   power up with 0.5 SOL on day 2
+ok     it is a second stake; the first one kept its start
+ok   money adds up after buying and powering up
+ok   anyone can trigger collect, and it lands in the Pocket
+ok     the SOL left the vault, not the player account
+ok     the running payout total went up
+ok   collecting with nothing waiting is refused (6007)
+ok   collect cannot be pointed at someone else's creature (6023)
+ok   a creature listed twice is refused (6023)
+ok   buy three 0.1 SOL creatures: four count now
+ok   one day at 2.5% on 1.8 SOL = 0.045 SOL
+ok   a fifth creature earns too, at the same top rate
+ok     next day: 2.5% on 1.9 SOL more
+ok   reinvest
+ok     each stake grew by exactly what it had earned
+ok     no stake's timer moved
+ok     no SOL moved at all: it was already in the vault
+ok   reinvesting with nothing waiting is refused (6007)
+ok   money adds up after reinvesting
+ok   owner lets a device key play for a day, and gives it a little SOL for fees
+ok   the device key can reinvest
+ok   the device key cannot buy, power up or withdraw
+ok   a stranger cannot reinvest or unlock for you (6017)
+ok   after its day the device key is refused (6017)
+ok   a permission longer than 7 days is refused (6019)
+ok   unlocking before any stake is ready is refused (6025)
+ok   one second before day 21 it is still locked (6025)
+ok   on day 21 the first stake unlocks, with everything reinvested into it
+ok     no fee: the stake left the vault, the treasury did not move, the wallet was not paid
+ok     the day-2 power-up is still locked in the creature
+ok     its power is now below its price, so it stopped counting (5 -> 4)
+ok     what that stake had waiting can still be collected
+ok   unlocking again finds nothing ready (6025)
+ok   money adds up after unlocking
+ok   unlock the four small creatures too
+ok     an emptied creature is kept, with no power
+ok     the 0.5 SOL power-up is all that is left, and it still earns at the base rate
+ok   power an empty creature back up from the Pocket: no wallet SOL used
+ok   a power-up below the price does not make a creature count
+ok     topping it up to its price does
+ok   buy a 3 SOL creature with 1 SOL from the Pocket and 2 from the wallet
+ok   you cannot spend more Pocket than you have (6018)
+ok   you cannot take more from the Pocket than the price (6018)
+ok   money adds up after spending the Pocket
+ok   there is something in the Pocket to withdraw
+ok   withdraw 0.2 SOL: 0.19 arrives in the wallet, 5% goes to the treasury, all from the vault
+ok   withdrawing more than the Pocket holds is refused (6018)
+ok   a stranger cannot withdraw your Pocket
+ok   money adds up after withdrawing
+ok   a creature can hold 32 separate stakes
+ok   a 33rd is refused until one is unlocked (6024)
+ok   a second player buys a 1 SOL creature
+ok   the vault can be emptied by collecting
+ok   with the vault empty, collect is refused but nothing is lost (6007)
+ok     and unlock is refused too, because it pays from the same balance
+ok   once the vault is funded again, the stake unlocks and withdraws
+ok     and what was waiting is paid
+ok   money adds up after the vault ran dry
+ok   a new stake unlocks exactly 21 days after it is made
+ok     a day before the 21 days are up the stake is still locked (6025)
+ok     on day 21 it unlocks
+ok     a stake added later gets its own 21 days
+ok     withdrawing costs exactly 5%, paid to the treasury out of the vault
+ok   inviter opens a referral record; friend joins naming them
+ok   you cannot name yourself, or change your inviter later
+ok   the friend cannot leave the inviter out (6021)
+ok   friend buys a 1 SOL creature: they get the full 1 SOL of power, and the inviter is owed 0.05
+ok     the whole price went into the vault; nothing was taken from the stake
+ok   a 3 SOL power-up is another stake: full 3 SOL of power, and 5% of it owed too
+ok   reinvesting earnings pays the inviter nothing
+ok   a stake under 0.1 SOL pays nothing (the fixed minimum)
+ok   the next stake pays again: 1 SOL more, 0.05 more owed
+ok   anyone can trigger the claim; it pays the inviter out of the vault
+ok     the vault paid and the treasury did not move
+ok   claiming with nothing owed is refused (6007)
+ok   the inviter withdraws it with the usual 5% fee
+ok   money adds up after referrals
+ok   a stranger cannot take the fees
+FAIL admin withdraws the fees, and cannot take more (6016)  -> 
+ok     the vault ended where it started: the fee passed through it
+FAIL   the treasury is back to its rent minimum  -> 
+ok   money adds up at the end
+2 of 96 FAILED
