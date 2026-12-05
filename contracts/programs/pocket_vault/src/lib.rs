@@ -30,7 +30,7 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{self, Transfer};
 
-declare_id!("9W3ygmczGEQdvV6eNkMKJp4zLjrYGvak9AwewWkqFcBz");
+declare_id!("C2m2umhiThexo3BM6caKfG98Uo4YbTePzDsjb8zN7UCb");
 
 /// Fixed rules. Nobody, the admin included, can change these.
 pub const HOLD_SECS: i64 = 21 * 86_400;

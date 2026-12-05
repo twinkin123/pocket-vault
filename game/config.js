@@ -6,7 +6,7 @@
 // rpcUrl:    the Solana network address the game talks to.
 // network:   shown to players next to their wallet balance.
 export const CONFIG = Object.assign({
-  programId: '',
+  programId: 'C2m2umhiThexo3BM6caKfG98Uo4YbTePzDsjb8zN7UCb',
   rpcUrl: 'https://api.devnet.solana.com',
   network: 'devnet',
   // launchDate: the day the game opened, shown on the stats bar, like 'December 3 2026'. Leave empty before launch.
