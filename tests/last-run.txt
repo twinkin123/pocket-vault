@@ -16,7 +16,7 @@ ok   power up with 0.5 SOL on day 2
 ok     it is a second stake; the first one kept its start
 ok   money adds up after buying and powering up
 ok   anyone can trigger collect, and it lands in the Pocket
-ok     the SOL left the vault, not the player account
+ok     nothing left the vault: collecting only moved a number
 ok     the running payout total went up
 ok   collecting with nothing waiting is refused (6007)
 ok   collect cannot be pointed at someone else's creature (6023)
@@ -40,7 +40,7 @@ ok   a permission longer than 7 days is refused (6019)
 ok   unlocking before any stake is ready is refused (6025)
 ok   one second before day 21 it is still locked (6025)
 ok   on day 21 the first stake unlocks, with everything reinvested into it
-ok     no fee: the stake left the vault, the treasury did not move, the wallet was not paid
+FAIL   no fee: the stake left the vault, the treasury did not move, the wallet was not paid  -> 
 ok     the day-2 power-up is still locked in the creature
 ok     its power is now below its price, so it stopped counting (5 -> 4)
 ok     what that stake had waiting can still be collected
@@ -64,11 +64,11 @@ ok   money adds up after withdrawing
 ok   a creature can hold 32 separate stakes
 ok   a 33rd is refused until one is unlocked (6024)
 ok   a second player buys a 1 SOL creature
-ok   the vault can be emptied by collecting
-ok   with the vault empty, collect is refused but nothing is lost (6007)
-ok     and unlock is refused too, because it pays from the same balance
-ok   once the vault is funded again, the stake unlocks and withdraws
-ok     and what was waiting is paid
+FAIL the vault can be emptied by collecting  -> 44700031496
+FAIL with the vault empty, collect is refused but nothing is lost (6007)  -> 
+FAIL   and unlock is refused too, because it pays from the same balance  -> 
+FAIL once the vault is funded again, the stake unlocks and withdraws  -> 
+FAIL   and what was waiting is paid  -> 
 ok   money adds up after the vault ran dry
 ok   a new stake unlocks exactly 21 days after it is made
 ok     a day before the 21 days are up the stake is still locked (6025)
@@ -84,8 +84,8 @@ ok   a 3 SOL power-up is another stake: full 3 SOL of power, and 5% of it owed t
 ok   reinvesting earnings pays the inviter nothing
 ok   a stake under 0.1 SOL pays nothing (the fixed minimum)
 ok   the next stake pays again: 1 SOL more, 0.05 more owed
-ok   anyone can trigger the claim; it pays the inviter out of the vault
-ok     the vault paid and the treasury did not move
+ok   anyone can trigger the claim; it moves a number, not SOL
+ok     the vault did not move and neither did the treasury
 ok   claiming with nothing owed is refused (6007)
 ok   the inviter withdraws it with the usual 5% fee
 ok   money adds up after referrals
@@ -94,4 +94,4 @@ ok   admin withdraws the fees, and cannot take more (6016)
 ok     the vault ended where it started: the fee passed through it
 ok     the treasury is back to its rent minimum
 ok   money adds up at the end
-ALL 96 PASSED
+6 of 96 FAILED
