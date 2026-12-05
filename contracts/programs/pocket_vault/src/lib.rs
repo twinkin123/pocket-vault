@@ -419,7 +419,13 @@ pub mod pocket_vault {
             amount <= spendable(&ctx.accounts.treasury, cfg.rent_min),
             VaultError::NotEnoughFees
         );
-        move_lamports(&ctx.accounts.treasury.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
+        send_out(
+            &ctx.accounts.system_program,
+            &ctx.accounts.treasury,
+            ctx.accounts.vault.to_account_info(),
+            amount,
+            &[b"treasury", &[cfg.treasury_bump]],
+        )?;
         send_out(
             &ctx.accounts.system_program,
             &ctx.accounts.vault,
