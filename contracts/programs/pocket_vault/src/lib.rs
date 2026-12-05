@@ -155,6 +155,7 @@ pub mod pocket_vault {
         let cfg = &ctx.accounts.config;
         let p = &mut ctx.accounts.player;
         require!(amount <= p.balance, VaultError::NotEnoughBalance);
+    require!(amount <= spendable(&ctx.accounts.vault, cfg.rent_min), VaultError::NotEnoughBalance);
         p.balance -= amount;
         let fee = math::fee(amount, WITHDRAW_FEE_BPS);
         if fee > 0 {

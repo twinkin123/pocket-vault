@@ -185,9 +185,9 @@ invariants('after withdrawing');
   let guard = 0;
   while (vaultFree() > 0 && guard++ < 50) send([ix.withdraw(S, Math.min(pl(S).balance, vaultFree()))], [saver]);
   ok('only withdrawing drains the vault, and it stops at the rent minimum', vaultFree() === 0, String(vaultFree()));
-  ok('  one more withdraw takes the rent minimum too', send([ix.withdraw(S, lamports(P.vault()))], [saver]) === null && lamports(P.vault()) === 0, String(lamports(P.vault())));
+  ok('  the vault is left holding its rent minimum', lamports(P.vault()) === config().rentMin, String(lamports(P.vault())));
   const pocketS = pl(S).balance;
-  ok('with the vault empty, withdraw is refused and the Pocket keeps its number', pocketS > 0 && send([ix.withdraw(S, 1000)], [saver]) !== null && pl(S).balance === pocketS);
+  ok('with the vault empty, withdraw is refused (6018) and the Pocket keeps its number', pocketS > 0 && send([ix.withdraw(S, 1000)], [saver]) === 6018 && pl(S).balance === pocketS);
   ok('  but unlock still works: it only moves a number', send([ix.unlock(S, 6)], [saver]) === null && pl(S).balance > pocketS);
   ok('once the vault is funded again, the unlocked stake can be withdrawn', send([ix.fundRewards(A, 30 * SOL)], [admin]) === null && send([ix.withdraw(S, SOL)], [saver]) === null);
 }
