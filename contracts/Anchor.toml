@@ -6,10 +6,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-pocket_vault = "8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6"
+pocket_vault = "9W3ygmczGEQdvV6eNkMKJp4zLjrYGvak9AwewWkqFcBz"
 
 [programs.devnet]
-pocket_vault = "8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6"
+pocket_vault = "9W3ygmczGEQdvV6eNkMKJp4zLjrYGvak9AwewWkqFcBz"
 
 [provider]
 cluster = "devnet"
