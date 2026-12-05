@@ -64,10 +64,10 @@ ok   money adds up after withdrawing
 ok   a creature can hold 32 separate stakes
 ok   a 33rd is refused until one is unlocked (6024)
 ok   a second player stakes 100 SOL
-ok   200 days of earnings land in their Pocket
-FAIL only withdrawing drains the vault, and it stops at the rent minimum  -> 43700031496
-FAIL   one more withdraw takes the rent minimum too  -> 43700681736
-FAIL with the vault empty, withdraw is refused and the Pocket keeps its number  -> 
+ok   500 days of earnings land in their Pocket
+ok   only withdrawing drains the vault, and it stops at the rent minimum
+ok     one more withdraw takes the rent minimum too
+ok   with the vault empty, withdraw is refused and the Pocket keeps its number
 ok     but unlock still works: it only moves a number
 ok   once the vault is funded again, the unlocked stake can be withdrawn
 ok   money adds up after the vault ran dry
@@ -95,4 +95,4 @@ ok   admin withdraws the fees, and cannot take more (6016)
 ok     the vault ended where it started: the fee passed through it
 ok     the treasury is back to its rent minimum
 ok   money adds up at the end
-3 of 97 FAILED
+ALL 97 PASSED
