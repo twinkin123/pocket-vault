@@ -90,8 +90,8 @@ ok   claiming with nothing owed is refused (6007)
 ok   the inviter withdraws it with the usual 5% fee
 ok   money adds up after referrals
 ok   a stranger cannot take the fees
-FAIL admin withdraws the fees, and cannot take more (6016)  -> 
+ok   admin withdraws the fees, and cannot take more (6016)
 ok     the vault ended where it started: the fee passed through it
-FAIL   the treasury is back to its rent minimum  -> 
+ok     the treasury is back to its rent minimum
 ok   money adds up at the end
-2 of 96 FAILED
+ALL 96 PASSED
