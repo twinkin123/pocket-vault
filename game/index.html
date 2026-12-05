@@ -217,7 +217,12 @@ box-shadow:0 0 0 6px #6a4fe0,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.5),0
 @media(min-width:700px){#sheet{top:50%;bottom:auto;width:540px;max-height:none;overflow:hidden;border-radius:28px;padding:18px 18px 20px;opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(calc(var(--fit,1)*.94));transition:transform .22s cubic-bezier(.2,.9,.3,1),opacity .18s}
 #sheet.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(var(--fit,1))}
 #sheet.wide{width:min(820px,92vw)}#sheet.wide .cards{grid-template-columns:repeat(4,1fr)}}
-</style>
+/* pokeball image, everywhere the V coin was */
+.corb,#bCol .corb{background-image:url(./pokeball.png);background-size:cover;background-position:center;background-repeat:no-repeat;background-color:#fff}
+.corb::after,#bCol .corb::after{display:none}
+@keyframes pglow2{50%{box-shadow:0 0 0 6px #8a70ff,0 0 0 9px #17181d,0 0 0 10px rgba(255,255,255,.7),0 14px 30px rgba(6,8,30,.55),0 0 54px rgba(255,120,90,.9);transform:scale(1.05)}}
+#bCol.ready .corb{animation:pglow2 1.4s ease-in-out infinite}
+#wallet::before{content:"";background-image:url(./pokeball.png);background-size:cover;background-position:center;background-repeat:no-repeat;background-color:#fff;border:3px solid #1b1740}</style>
 </head>
 <body>
 <div id="load"><div><div class="corb"></div><h1>Pocket Vault</h1><div style="font-weight:700;opacity:.85">Collect creatures. Raise them. Earn every day.</div><div class="lbar"><i id="lb"></i></div><div id="lt" style="opacity:.8;font-size:15px">Waking up the meadow…</div></div></div>
