@@ -28,7 +28,7 @@ fn dump_layout() {
     disc!("ix.collect", ix::Collect);
     disc!("ix.reinvest", ix::Reinvest);
     disc!("ix.unlock", ix::Unlock);
-    disc!("ix.fund_rewards", ix::FundRewards);
+
     disc!("ix.withdraw_fees", ix::WithdrawFees);
     disc!("acct.Config", Config);
     disc!("acct.Species", Species);
@@ -48,7 +48,7 @@ fn dump_layout() {
 
     let k = Pubkey::new_from_array([7u8; 32]);
     let mut b = vec![];
-    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], total_principal: 14_100_000_000, vault_bump: 254, rewards_bump: 253, treasury_bump: 252, bump: 251, rate_index: [1_000, 2_000, 3_000, 5_000], index_at: 1_800_000_000, total_paid: 123_456_789, players: 42 }
+    Config { admin: k, rent_min: 890_880, tiers_bps: [50, 100, 150, 250], total_principal: 14_100_000_000, vault_bump: 254, treasury_bump: 252, bump: 251, rate_index: [1_000, 2_000, 3_000, 5_000], index_at: 1_800_000_000, total_paid: 123_456_789, players: 42 }
         .try_serialize(&mut b).unwrap();
     out.push(format!("\"sample.Config\":\"{}\"", hex(&b)));
     let mut b = vec![];
@@ -69,5 +69,6 @@ fn dump_layout() {
     out.push(format!("\"sample.session_key\":\"{}\"", Pubkey::new_from_array([9u8; 32])));
     out.push(format!("\"sample.key\":\"{}\"", k));
     out.push(format!("\"program_id\":\"{}\"", pocket_vault::ID));
-    std::fs::write("/home/claude/layout.json", format!("{{{}}}", out.join(","))).unwrap();
+    let out_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/layout.json");
+    std::fs::write(out_path, format!("{{{}}}", out.join(","))).unwrap();
 }

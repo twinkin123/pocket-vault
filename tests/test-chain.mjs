@@ -19,7 +19,7 @@ ok('data buy', hex(chain.ix.buy(owner, 0, 250_000_000).data) === L['data.buy']);
 // 2. account data written by the Rust program decodes to the same values
 const bytes = h => Uint8Array.from(Buffer.from(h, 'hex'));
 const c = chain.decode.config(bytes(L['sample.Config']));
-ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.totalPrincipal === 14_100_000_000 && c.vaultBump === 254 && c.rewardsBump === 253 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
+ok('decode Config', c.admin.toBase58() === L['sample.key'] && c.rentMin === 890880 && c.tiersBps.join() === '50,100,150,250' && c.totalPrincipal === 14_100_000_000 && c.vaultBump === 254 && c.treasuryBump === 252 && c.bump === 251, JSON.stringify(c));
 const s = chain.decode.species(bytes(L['sample.Species']));
 ok('decode Species', s.id === 12 && s.price === 3_000_000_000 && s.onSale === true && s.bump === 250, JSON.stringify(s));
 const p = chain.decode.player(bytes(L['sample.Player']));
@@ -66,10 +66,10 @@ const cases = {
   Reinvest: [chain.ix.reinvest(owner, [], device), { owner, authority: device }],
   Unlock: [chain.ix.unlock(owner, sp, device), { owner, authority: device, creature: chain.pdas.creature(owner, sp) }],
   // signed by the owner's own wallet: authority defaults to the owner
-  FundRewards: [chain.ix.fundRewards(owner, 5), { funder: owner }],
+
   WithdrawFees: [chain.ix.withdrawFees(admin, 5), { admin }],
 };
-const fixed = { config: chain.pdas.config(), vault: chain.pdas.vault(), rewards: chain.pdas.rewards(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
+const fixed = { config: chain.pdas.config(), vault: chain.pdas.vault(), treasury: chain.pdas.treasury(), system_program: web3.SystemProgram.programId };
 for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
   const name = nameRaw.trim(), f = structs[name]; const problems = [];
   if (!f) { ok('accounts ' + name, false, 'struct not found'); continue; }
@@ -84,7 +84,7 @@ for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
 }
 ok('all ' + Object.keys(structs).length + ' Rust account structs are covered', Object.keys(structs).every(n => Object.keys(cases).some(k => k.trim() === n)), Object.keys(structs).join());
 
-ok('withdraw sends the fee to the treasury and takes no other fee account', (() => { const k = chain.ix.withdraw(owner, 5).keys; return k.length === 4 && k[3].pubkey.equals(chain.pdas.treasury()) && k[3].isWritable; })());
+ok('withdraw pays out of the vault and sends the fee to the treasury', (() => { const k = chain.ix.withdraw(owner, 5).keys; return k.length === 6 && k[3].pubkey.equals(chain.pdas.vault()) && k[4].pubkey.equals(chain.pdas.treasury()) && k[4].isWritable; })());
 ok('collect and reinvest pass the creatures as extra writable accounts', (() => { const k = chain.ix.collect(owner, [3, 7]).keys, r = chain.ix.reinvest(owner, [3], device).keys; return k.length === 7 && k[5].pubkey.equals(chain.pdas.creature(owner, 3)) && k[6].isWritable && r[r.length - 1].pubkey.equals(chain.pdas.creature(owner, 3)) && r[0].pubkey.equals(device) && r[0].isSigner; })());
 
 ok('decode Config: rate index and totals', c.rateIndex.join() === '1000,2000,3000,5000' && c.indexAt === 1_800_000_000 && c.totalPaid === 123_456_789 && c.players === 42, JSON.stringify(c));

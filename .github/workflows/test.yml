@@ -1,0 +1,23 @@
+name: test
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Solana CLI
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> $GITHUB_PATH
+      - name: Program tests and build
+        run: |
+          cargo test --manifest-path contracts/Cargo.toml -p pocket_vault
+          cargo-build-sbf --manifest-path contracts/Cargo.toml
+          cp contracts/target/deploy/pocket_vault.so build/pocket_vault.so
+      - run: npm install
+      - run: node tests/test-chain.mjs
+      - run: node tests/test-program.mjs

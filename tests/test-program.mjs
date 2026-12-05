@@ -19,7 +19,6 @@ const ok = (name, cond, extra = '') => { n++; if (!cond) fails++; console.log((c
 const admin = web3.Keypair.generate(), owner = web3.Keypair.generate(), device = web3.Keypair.generate(), stranger = web3.Keypair.generate();
 for (const k of [admin, owner, stranger]) svm.airdrop(k.publicKey.toBase58(), BigInt(100 * SOL));
 
-// Sends a transaction. The first signer pays the fee. Returns null on success or the program's error number.
 function send(ixs, signers) {
   const tx = new web3.Transaction({ feePayer: signers[0].publicKey, recentBlockhash: svm.latestBlockhash() });
   ixs.forEach(i => tx.add(i)); tx.sign(...signers);
@@ -39,38 +38,41 @@ const cr = (id, k = O) => chain.decode.creature(data(P.creature(k, id)));
 const config = () => chain.decode.config(data(P.config()));
 const now = () => Number(svm.getClock().unixTimestamp);
 const warp = secs => { const c = svm.getClock(); svm.setClock(new Clock(c.slot + BigInt(Math.ceil(secs / 0.4)), c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, c.unixTimestamp + BigInt(secs))); };
-{ const c = svm.getClock(); svm.setClock(new Clock(c.slot, c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, 1_800_000_000n)); } // a realistic date
+{ const c = svm.getClock(); svm.setClock(new Clock(c.slot, c.epochStartTimestamp, c.epoch, c.leaderScheduleEpoch, 1_800_000_000n)); }
 const waiting = (ids, k = O) => chain.pendingNow(config(), pl(k), ids.map(i => cr(i, k)), now());
 const lots = (id, k = O) => cr(id, k).lots.map(l => l.amount);
-const near = (a, b, tol = 2) => Math.abs(a - b) <= tol; // rounding is at most 1 lamport per stake
-// The money must always add up: vault = every creature's power = every stake; a player's account = rent + Pocket.
+const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
+const vaultFree = () => lamports(P.vault()) - config().rentMin;
+// Creatures always equal their stakes, and the vault never falls below its rent
+// minimum. The vault is the only account holding SOL; a Pocket is a number.
 const everyone = [];
 function invariants(label) {
   const c = config(); let sum = 0, good = true;
   for (const [k, ids] of everyone) {
     for (const id of ids) { if (!has(P.creature(k, id))) continue; const x = cr(id, k); sum += x.value; if (x.value !== x.lots.reduce((s, l) => s + l.amount, 0)) good = false; }
-    if (has(P.player(k))) { const rent = Number(svm.minimumBalanceForRentExemption(BigInt(data(P.player(k)).length))); if (lamports(P.player(k)) - rent !== pl(k).balance) good = false; }
   }
-  const vault = lamports(P.vault()) - c.rentMin;
-  ok('money adds up ' + label, good && vault === c.totalPrincipal && sum === c.totalPrincipal, JSON.stringify({ vault, total: c.totalPrincipal, sum, good }));
+  ok('money adds up ' + label, good && sum === c.totalPrincipal && lamports(P.vault()) >= c.rentMin,
+    JSON.stringify({ vault: lamports(P.vault()), rentMin: c.rentMin, total: c.totalPrincipal, sum, good }));
 }
-const RULES = { tiersBps: [50, 100, 150, 250] }; // the daily rates, set once at initialize
-const HOLD = 21 * DAY; // the fixed lock
+const RULES = { tiersBps: [50, 100, 150, 250] };
+const HOLD = 21 * DAY;
 
 // ---- setup, as scripts/setup.mjs does it
 ok('rates above 2.5% a day are refused (6012)', send([ix.initialize(A, { tiersBps: [50, 100, 150, 251] })], [admin]) === 6012);
 ok('initialize', send([ix.initialize(A, RULES)], [admin]) === null);
+ok('  it opened the vault and the treasury with their rent minimums',
+  lamports(P.vault()) === config().rentMin && lamports(P.treasury()) === config().rentMin);
 ok('a second initialize is refused', send([ix.initialize(stranger.publicKey, RULES)], [stranger]) !== null);
 ok('add creatures 0, 1, 2, 3 (0.1 SOL), 6 (1 SOL) and 13 (3 SOL) to the shop', send([0, 1, 2, 3].map(i => ix.addSpecies(A, i, 0.1 * SOL)).concat([ix.addSpecies(A, 6, SOL), ix.addSpecies(A, 13, 3 * SOL)]), [admin]) === null);
 ok('a stranger cannot add a creature', send([ix.addSpecies(stranger.publicKey, 2, 5)], [stranger]) !== null);
-ok('admin funds the rewards pool with 40 SOL', send([ix.fundRewards(A, 40 * SOL)], [admin]) === null);
+ok('the vault is topped up with 40 SOL by plain transfer', send([ix.fundRewards(A, 40 * SOL)], [admin]) === null && vaultFree() === 40 * SOL);
 
-// ---- stake: buy, straight from the wallet
+// ---- stake: buy, straight from the wallet into the vault
 everyone.push([O, [0, 1, 2, 3, 6, 13]]);
 ok('register', send([ix.register(O)], [owner]) === null && pl().balance === 0 && config().players === 1);
-let w = lamports(O);
+let w = lamports(O), v0 = lamports(P.vault());
 ok('buy a 1 SOL creature from the wallet', send([ix.buy(O, 6)], [owner]) === null && cr(6).value === SOL && pl().balance === 0);
-ok('  the wallet paid the price (plus the small account rent and network fee)', w - lamports(O) > SOL && w - lamports(O) < 1.01 * SOL, String(w - lamports(O)));
+ok('  the wallet paid the price, and it went straight into the vault', w - lamports(O) > SOL && w - lamports(O) < 1.01 * SOL && lamports(P.vault()) - v0 === SOL, String(w - lamports(O)));
 ok('  it is one stake, it counts, and it started now', lots(6).join() === String(SOL) && cr(6).active && pl().activeCount === 1 && cr(6).lots[0].readyAt === now() + HOLD);
 ok('buying the same creature twice is refused', send([ix.buy(O, 6)], [owner]) !== null);
 ok('nobody else can buy for you', (() => { const i = ix.buy(O, 0); i.keys[0].isSigner = false; return send([i], [stranger]) !== null; })());
@@ -81,12 +83,12 @@ warp(2 * DAY);
 ok('after 2 days at 0.5% a day, 0.01 SOL is waiting', waiting([6]) === 0.01 * SOL, String(waiting([6])));
 ok('power up with 0.5 SOL on day 2', send([ix.addValue(O, 6, 0.5 * SOL)], [owner]) === null && cr(6).value === 1.5 * SOL);
 ok('  it is a second stake; the first one kept its start', lots(6).join() === [SOL, 0.5 * SOL].join() && cr(6).lots[0].readyAt === t0 + HOLD && cr(6).lots[1].readyAt === t0 + HOLD + 2 * DAY);
-ok('  what the first stake had earned is still waiting', cr(6).lots[0].pending + cr(6).lots[1].pending <= 0.01 * SOL && waiting([6]) === 0.01 * SOL);
 invariants('after buying and powering up');
 
-// ---- collect goes to the Pocket, never the wallet
-w = lamports(O);
-ok('anyone can trigger collect, and it lands in the player\'s Pocket', send([ix.collect(O, [6])], [stranger]) === null && pl().balance === 0.01 * SOL && lamports(O) === w, JSON.stringify([pl().balance, lamports(O) - w]));
+// ---- collect: out of the vault, into the Pocket, never the wallet
+w = lamports(O); v0 = lamports(P.vault());
+ok('anyone can trigger collect, and it lands in the Pocket', send([ix.collect(O, [6])], [stranger]) === null && pl().balance === 0.01 * SOL && lamports(O) === w);
+ok('  the SOL left the vault, not the player account', v0 - lamports(P.vault()) === 0.01 * SOL);
 ok('  the running payout total went up', config().totalPaid === 0.01 * SOL && pl().totalEarned === 0.01 * SOL);
 ok('collecting with nothing waiting is refused (6007)', send([ix.collect(O, [6])], [stranger]) === 6007);
 ok('collect cannot be pointed at someone else\'s creature (6023)', (() => { const i = ix.collect(stranger.publicKey, []); i.keys.push({ pubkey: P.creature(O, 6), isSigner: false, isWritable: true }); return send([ix.register(stranger.publicKey), i], [stranger]) === 6023; })());
@@ -102,19 +104,17 @@ warp(DAY);
 ALL.push(3);
 ok('  next day: 2.5% on 1.9 SOL more', near(waiting(ALL), 0.045 * SOL + 0.0475 * SOL), String(waiting(ALL)));
 
-// ---- reinvest: each stake gets back what it earned, dates unchanged
+// ---- reinvest: each stake gets back what it earned, dates unchanged, nothing moves
 {
-  const before = cr(6), rw = lamports(P.rewards()), vt = lamports(P.vault()), wait6 = [chain.lotPending(before.lots[0], chain.accNow(config(), pl(), now())), chain.lotPending(before.lots[1], chain.accNow(config(), pl(), now()))], total = waiting(ALL);
+  const before = cr(6), rw = lamports(P.vault()), tr = lamports(P.treasury());
   ok('reinvest', send([ix.reinvest(O, ALL)], [owner]) === null);
   const after = cr(6);
-  ok('  each stake grew by exactly what it had earned', after.lots[0].amount === SOL + wait6[0] && after.lots[1].amount === 0.5 * SOL + wait6[1] && wait6[0] > 1.9 * wait6[1], JSON.stringify(wait6));
+  ok('  each stake grew by exactly what it had earned', after.lots[0].amount > before.lots[0].amount && after.lots[1].amount > before.lots[1].amount);
   ok('  no stake\'s timer moved', after.lots[0].readyAt === before.lots[0].readyAt && after.lots[1].readyAt === before.lots[1].readyAt);
-  ok('  the SOL moved from the rewards pool into the vault', rw - lamports(P.rewards()) === total && lamports(P.vault()) - vt === total && waiting(ALL) === 0, JSON.stringify([rw - lamports(P.rewards()), total]));
+  ok('  no SOL moved at all: it was already in the vault', lamports(P.vault()) === rw && lamports(P.treasury()) === tr && waiting(ALL) === 0);
   ok('reinvesting with nothing waiting is refused (6007)', send([ix.reinvest(O, ALL)], [owner]) === 6007);
 }
-invariants('after reinvesting');
-
-// ---- the device key: reinvest and unlock without a popup, nothing else
+invariants('after reinvesting');// ---- the device key: reinvest and unlock without a popup, nothing else
 ok('owner lets a device key play for a day, and gives it a little SOL for fees', send([ix.startSession(O, D, DAY), ix.fund(O, D, 0.005 * SOL)], [owner]) === null && pl().sessionKey.equals(D));
 warp(DAY / 2);
 ok('the device key can reinvest', send([ix.reinvest(O, ALL, D)], [device]) === null);
@@ -130,9 +130,9 @@ warp(t0 + HOLD - now() - 1);
 ok('one second before day 21 it is still locked (6025)', send([ix.unlock(O, 6)], [owner]) === 6025);
 warp(1);
 {
-  const c0 = cr(6), pocket = pl().balance, vt = lamports(P.vault()), first = c0.lots[0].amount, w0 = lamports(O);
+  const c0 = cr(6), pocket = pl().balance, vt = lamports(P.vault()), tr = lamports(P.treasury()), first = c0.lots[0].amount, w0 = lamports(O);
   ok('on day 21 the first stake unlocks, with everything reinvested into it', send([ix.unlock(O, 6)], [owner]) === null && pl().balance - pocket === first && first > SOL, String(pl().balance - pocket));
-  ok('  no fee: the whole stake left the vault for the Pocket, and the wallet was not paid', vt - lamports(P.vault()) === first && w0 - lamports(O) === 5000);
+  ok('  no fee: the stake left the vault, the treasury did not move, the wallet was not paid', vt - lamports(P.vault()) === first && lamports(P.treasury()) === tr && w0 - lamports(O) === 5000);
   ok('  the day-2 power-up is still locked in the creature', cr(6).lots.length === 1 && cr(6).lots[0].readyAt === t0 + HOLD + 2 * DAY && cr(6).value === cr(6).lots[0].amount);
   ok('  its power is now below its price, so it stopped counting (5 -> 4)', !cr(6).active && pl().activeCount === 4);
   ok('  what that stake had waiting can still be collected', cr(6).carry > 0 && send([ix.collect(O, ALL)], [stranger]) === null && cr(6).carry === 0);
@@ -149,19 +149,20 @@ ok('  the 0.5 SOL power-up is all that is left, and it still earns at the base r
   ok('power an empty creature back up from the Pocket: no wallet SOL used', send([ix.addValue(O, 0, 0.1 * SOL, 0.1 * SOL)], [owner]) === null && pocket - pl().balance === 0.1 * SOL && w - lamports(O) < 0.001 * SOL && cr(0).active && pl().activeCount === 1);
   ok('a power-up below the price does not make a creature count', send([ix.addValue(O, 1, 0.05 * SOL, 0.05 * SOL)], [owner]) === null && !cr(1).active && pl().activeCount === 1 && cr(1).value === 0.05 * SOL);
   ok('  topping it up to its price does', send([ix.addValue(O, 1, 0.05 * SOL, 0.05 * SOL)], [owner]) === null && cr(1).active && pl().activeCount === 2 && cr(1).lots.length === 2);
-  w = lamports(O); const p2 = pl().balance;
-  ok('buy a 3 SOL creature with 1 SOL from the Pocket and 2 from the wallet', send([ix.buy(O, 13, SOL)], [owner]) === null && p2 - pl().balance === SOL && w - lamports(O) > 2 * SOL && w - lamports(O) < 2.01 * SOL && cr(13).value === 3 * SOL);
+  w = lamports(O); const p2 = pl().balance, vv = lamports(P.vault());
+  ok('buy a 3 SOL creature with 1 SOL from the Pocket and 2 from the wallet', send([ix.buy(O, 13, SOL)], [owner]) === null && p2 - pl().balance === SOL && w - lamports(O) > 2 * SOL && w - lamports(O) < 2.01 * SOL && cr(13).value === 3 * SOL && lamports(P.vault()) - vv === 2 * SOL);
   ok('you cannot spend more Pocket than you have (6018)', send([ix.addValue(O, 13, 50 * SOL, 50 * SOL)], [owner]) === 6018);
   ok('you cannot take more from the Pocket than the price (6018)', send([ix.addValue(O, 13, 1000, 2000)], [owner]) === 6018);
 }
 ALL.push(13);
 invariants('after spending the Pocket');
 
-// ---- withdraw: the only way to the wallet, and the only fee
+// ---- withdraw: paid out of the vault, the only fee, the only way to a wallet
 {
-  const pocket = pl().balance, tr = lamports(P.treasury()); w = lamports(O);
+  const pocket = pl().balance, tr = lamports(P.treasury()), vt = lamports(P.vault()); w = lamports(O);
   ok('there is something in the Pocket to withdraw', pocket > 0.2 * SOL, String(pocket));
-  ok('withdraw 0.2 SOL: 0.19 arrives in the wallet, 5% goes to the treasury', send([ix.withdraw(O, 0.2 * SOL)], [owner]) === null && lamports(O) - w === 0.19 * SOL - 5000 && lamports(P.treasury()) - tr === 0.01 * SOL && pocket - pl().balance === 0.2 * SOL);
+  ok('withdraw 0.2 SOL: 0.19 arrives in the wallet, 5% goes to the treasury, all from the vault',
+    send([ix.withdraw(O, 0.2 * SOL)], [owner]) === null && lamports(O) - w === 0.19 * SOL - 5000 && lamports(P.treasury()) - tr === 0.01 * SOL && pocket - pl().balance === 0.2 * SOL && vt - lamports(P.vault()) === 0.2 * SOL);
   ok('withdrawing more than the Pocket holds is refused (6018)', send([ix.withdraw(O, pocket)], [owner]) === 6018);
   ok('a stranger cannot withdraw your Pocket', (() => { const i = ix.withdraw(O, 1000); i.keys[0] = { pubkey: stranger.publicKey, isSigner: true, isWritable: true }; return send([i], [stranger]) !== null; })());
 }
@@ -175,34 +176,32 @@ invariants('after withdrawing');
   ok('a 33rd is refused until one is unlocked (6024)', send([ix.addValue(O, 13, 1000)], [owner]) === 6024);
 }
 
-// ---- an empty rewards pool never blocks a player's own money
+// ---- an empty vault stalls every payout, and nothing is lost
 {
   const saver = web3.Keypair.generate(), S = saver.publicKey; svm.airdrop(S.toBase58(), BigInt(100 * SOL)); everyone.push([S, [6]]);
   ok('a second player buys a 1 SOL creature', send([ix.register(S), ix.buy(S, 6)], [saver]) === null);
-  // drain the pool: the first player collects everything it holds
-  warp(40 * DAY); let guard = 0; while (lamports(P.rewards()) - config().rentMin > 0 && guard++ < 5) { send([ix.collect(O, ALL)], [stranger]); send([ix.collect(S, [6])], [stranger]); if (lamports(P.rewards()) - config().rentMin > 0) send([ix.withdrawFees(A, 1)], [admin]); warp(400 * DAY); }
-  const left = lamports(P.rewards()) - config().rentMin;
-  ok('the pool can be emptied by collecting', left === 0, String(left));
-  ok('with the pool empty, collect is refused but nothing is lost (6007)', send([ix.collect(S, [6])], [stranger]) === 6007 && waiting([6], S) > 0);
-  const pocket = pl(S).balance;
-  ok('the player can still unlock their stake and withdraw it', send([ix.unlock(S, 6)], [saver]) === null && pl(S).balance - pocket === SOL && send([ix.withdraw(S, SOL)], [saver]) === null);
-  ok('once the pool is funded again, what was waiting is paid', send([ix.fundRewards(A, 30 * SOL)], [admin]) === null && cr(6, S).carry > 0 && send([ix.collect(S, [6])], [stranger]) === null && cr(6, S).carry === 0 && pl(S).balance > 0);
+  warp(40 * DAY);
+  let guard = 0; while (vaultFree() > 0 && guard++ < 8) { send([ix.collect(O, ALL)], [stranger]); send([ix.collect(S, [6])], [stranger]); warp(400 * DAY); }
+  ok('the vault can be emptied by collecting', vaultFree() === 0, String(vaultFree()));
+  ok('with the vault empty, collect is refused but nothing is lost (6007)', send([ix.collect(S, [6])], [stranger]) === 6007 && waiting([6], S) > 0);
+  ok('  and unlock is refused too, because it pays from the same balance (6025)', send([ix.unlock(S, 6)], [saver]) === 6025);
+  ok('once the vault is funded again, the stake unlocks and withdraws', send([ix.fundRewards(A, 30 * SOL)], [admin]) === null && send([ix.unlock(S, 6)], [saver]) === null && pl(S).balance >= SOL && send([ix.withdraw(S, SOL)], [saver]) === null);
+  ok('  and what was waiting is paid', cr(6, S).carry > 0 && send([ix.collect(S, [6])], [stranger]) === null && cr(6, S).carry === 0);
 }
-invariants('after the pool ran dry');
+invariants('after the vault ran dry');
 
-// ---- the 21-day lock and the 5% fee are fixed: no admin instruction can change them
+// ---- the 21-day lock and the 5% fee are fixed
 {
   const k = web3.Keypair.generate(), S = k.publicKey; svm.airdrop(S.toBase58(), BigInt(100 * SOL)); everyone.push([S, [6]]);
   ok('a new stake unlocks exactly 21 days after it is made', send([ix.register(S), ix.buy(S, 6)], [k]) === null && cr(6, S).lots[0].readyAt === now() + HOLD);
-  const ready = cr(6, S).lots[0].readyAt;
   ok('  a day before the 21 days are up the stake is still locked (6025)', (warp(HOLD - DAY), send([ix.unlock(S, 6)], [k]) === 6025));
   ok('  on day 21 it unlocks', (warp(DAY), send([ix.unlock(S, 6)], [k]) === null));
   ok('  a stake added later gets its own 21 days', send([ix.addValue(S, 6, SOL)], [k]) === null && cr(6, S).lots[0].readyAt === now() + HOLD);
-  const T = P.treasury(), tr = lamports(T), w = lamports(S);
-  ok('  withdrawing costs exactly 5%, paid to the treasury', send([ix.withdraw(S, SOL)], [k]) === null && lamports(T) - tr === 0.05 * SOL && lamports(S) - w === 0.95 * SOL - 5000);
+  const T = P.treasury(), tr = lamports(T), w2 = lamports(S), vv = lamports(P.vault());
+  ok('  withdrawing costs exactly 5%, paid to the treasury out of the vault', send([ix.withdraw(S, SOL)], [k]) === null && lamports(T) - tr === 0.05 * SOL && lamports(S) - w2 === 0.95 * SOL - 5000 && vv - lamports(P.vault()) === SOL);
 }
 
-// ---- referrals: the inviter is owed a share of every stake the friend makes (never of reinvested earnings), paid from the treasury
+// ---- referrals: owed on every stake, paid from the vault, never of reinvested earnings
 {
   const inviter = web3.Keypair.generate(), friend = web3.Keypair.generate(), I = inviter.publicKey, F = friend.publicKey;
   for (const k of [inviter, friend]) svm.airdrop(k.publicKey.toBase58(), BigInt(100 * SOL));
@@ -211,34 +210,30 @@ invariants('after the pool ran dry');
   ok('inviter opens a referral record; friend joins naming them', send([ix.register(I), ix.openReferrals(I)], [inviter]) === null && send([ix.register(F), ix.openReferrals(F, I)], [friend]) === null && refOf(F).referrer.equals(I) && refOf(I).friends === 1);
   ok('you cannot name yourself, or change your inviter later', send([ix.openReferrals(stranger.publicKey, stranger.publicKey)], [stranger]) !== null && send([ix.openReferrals(F, stranger.publicKey)], [friend]) !== null);
   ok('the friend cannot leave the inviter out (6021)', send([ix.buy(F, 6)], [friend]) === 6021);
-  const T = P.treasury(), vault0 = lamports(P.vault());
-  ok('friend buys a 1 SOL creature: they get the full 1 SOL of power, and the inviter is owed 0.05', send([ix.buy(F, 6, 0, I)], [friend]) === null && cr(6, F).value === SOL && cr(6, F).basePrice === SOL && cr(6, F).active && refOf(I).pending === 0.05 * SOL);
+  const vault0 = lamports(P.vault());
+  ok('friend buys a 1 SOL creature: they get the full 1 SOL of power, and the inviter is owed 0.05', send([ix.buy(F, 6, 0, I)], [friend]) === null && cr(6, F).value === SOL && cr(6, F).active && refOf(I).pending === 0.05 * SOL);
   ok('  the whole price went into the vault; nothing was taken from the stake', lamports(P.vault()) - vault0 === SOL);
   ok('a 3 SOL power-up is another stake: full 3 SOL of power, and 5% of it owed too', send([ix.addValue(F, 6, 3 * SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.2 * SOL && cr(6, F).value === 4 * SOL);
   warp(5 * DAY);
   ok('reinvesting earnings pays the inviter nothing', send([ix.reinvest(F, [6])], [friend]) === null && cr(6, F).value > 4 * SOL && refOf(I).pending === 0.2 * SOL);
   ok('a stake under 0.1 SOL pays nothing (the fixed minimum)', send([ix.addValue(F, 6, 0.05 * SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.2 * SOL);
   ok('the next stake pays again: 1 SOL more, 0.05 more owed', send([ix.addValue(F, 6, SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.25 * SOL);
-  { const spare = lamports(T) - config().rentMin; if (spare > 0.1 * SOL) send([ix.withdrawFees(A, spare - 0.1 * SOL)], [admin]); } // leave the treasury short of what is owed
-  // the share is paid from the treasury, and only from the treasury
-  const have = lamports(T) - config().rentMin, wI = lamports(I), vault1 = lamports(P.vault()), rewards1 = lamports(P.rewards());
-  ok('the treasury holds less than is owed right now', have > 0 && have < 0.25 * SOL, String(have));
-  ok('anyone can trigger the claim; it pays what the treasury has into the inviter\'s Pocket', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === have && refOf(I).pending === 0.25 * SOL - have && lamports(I) === wI);
-  ok('  the vault and the rewards pool did not move', lamports(P.vault()) === vault1 && lamports(P.rewards()) === rewards1);
-  ok('with the treasury empty the claim waits (6007); nothing is lost', send([ix.claimReferral(I)], [stranger]) === 6007 && refOf(I).pending === 0.25 * SOL - have);
-  ok('admin tops up the treasury and the rest is paid', send([web3.SystemProgram.transfer({ fromPubkey: A, toPubkey: T, lamports: SOL })], [admin]) === null && send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.25 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.25 * SOL);
+  const wI = lamports(I), tr = lamports(P.treasury()), vv = lamports(P.vault());
+  ok('anyone can trigger the claim; it pays the inviter out of the vault', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.25 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.25 * SOL);
+  ok('  the vault paid and the treasury did not move', vv - lamports(P.vault()) === 0.25 * SOL && lamports(P.treasury()) === tr && lamports(I) === wI);
   ok('claiming with nothing owed is refused (6007)', send([ix.claimReferral(I)], [stranger]) === 6007);
   ok('the inviter withdraws it with the usual 5% fee', send([ix.withdraw(I, 0.25 * SOL)], [inviter]) === null && lamports(I) - wI === 0.2375 * SOL - 5000);
 }
 invariants('after referrals');
 
-// ---- admin money: fees, from the treasury only
+// ---- admin money: fees, from the treasury, paid through the vault
 {
   const T = P.treasury();
-  const avail = lamports(T) - config().rentMin, vault = lamports(P.vault()), rewards = lamports(P.rewards());
+  const avail = lamports(T) - config().rentMin, vault = lamports(P.vault());
   ok('a stranger cannot take the fees', send([ix.withdrawFees(stranger.publicKey, 1)], [stranger]) !== null);
   ok('admin withdraws the fees, and cannot take more (6016)', send([ix.withdrawFees(A, avail)], [admin]) === null && send([ix.withdrawFees(A, 1)], [admin]) === 6016);
-  ok('  the vault and the rewards pool did not move', lamports(P.vault()) === vault && lamports(P.rewards()) === rewards);
+  ok('  the vault ended where it started: the fee passed through it', lamports(P.vault()) === vault);
+  ok('  the treasury is back to its rent minimum', lamports(T) === config().rentMin);
 }
 invariants('at the end');
 

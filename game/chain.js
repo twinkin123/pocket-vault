@@ -5,7 +5,7 @@
 //
 // Usage: const chain = makeChain(solanaWeb3, { programId: '...' });
 
-const IX = {"initialize": "afaf6d1f0d989bed", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "fund_rewards": "7240a370afa71379", "withdraw_fees": "c6d4ab6d90d7ae59", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
+const IX = {"initialize": "afaf6d1f0d989bed", "add_species": "4ad1e523a49a7065", "update_species": "8484bf65acd6ddc6", "register": "d37c430fd3c2b2f0", "withdraw": "b712469c946da122", "start_session": "17e36f8ed4e603af", "end_session": "0bf43d9ad4f90f42", "buy": "66063d1201daebea", "add_value": "c95b3ccefc5c7c35", "collect": "d02fc29b116252ec", "reinvest": "6b1d5fc8d9349b4c", "unlock": "659b28159ebd38cb", "withdraw_fees": "c6d4ab6d90d7ae59", "open_referrals": "d232e23a892ee2d2", "claim_referral": "dbf712943ff770c6"};
 const ACCT = {"Config": "9b0caae01efacc82", "Species": "95fb58fe841319c7", "Player": "cdde7007a59bceda", "Creature": "bea54659422e88dd", "RefInfo": "eff548f37d03afbd"};
 export const LAMPORTS = 1_000_000_000;
 // Invite shares, fixed in the program (REF_MIN_STAKE, REF_BOUNDS, REF_BPS): paid on every buy and power-up, never on reinvested earnings.
@@ -38,7 +38,7 @@ function reader(data) {
 }
 
 // Errors the program can return, by number, in plain words.
-const ERRORS = ['Only the admin can do this', 'Buying and adding value are paused', 'This creature is not on sale', 'Amount must be more than zero', 'Number too large', 'Your team is full', 'This creature is not on your team', 'Nothing to collect yet, or the rewards pool is empty', 'You can only move value above the price the creature was bought at', 'Pick two different creatures', 'You can sell 30 days after you last added value', 'Rest one creature first: selling this one closes a team spot', 'A daily rate is above the 2.5% limit', 'Rates must not go down as the team grows', 'Hold time is out of range', 'A fee is above the 10% limit', 'The treasury does not hold that much in fees', "This device's permission has ended. Approve again in your wallet", 'Not enough SOL in your game balance', 'Permission length must be between one second and 7 days', 'Referral rates must be 15% or less, with tiers in rising order', 'The referral accounts for this player are missing or wrong', 'The fee wallet passed in is not the one the admin set', 'A creature passed in is not this player’s, or is listed twice', 'This creature already holds the most stakes it can. Unlock one first', 'Nothing on this creature has finished its lock yet'];
+const ERRORS = ['Only the admin can do this', 'Buying and adding value are paused', 'This creature is not on sale', 'Amount must be more than zero', 'Number too large', 'Your team is full', 'This creature is not on your team', 'Nothing to collect yet, or the vault is empty', 'You can only move value above the price the creature was bought at', 'Pick two different creatures', 'You can sell 30 days after you last added value', 'Rest one creature first: selling this one closes a team spot', 'A daily rate is above the 2.5% limit', 'Rates must not go down as the team grows', 'Hold time is out of range', 'A fee is above the 10% limit', 'The treasury does not hold that much in fees', "This device's permission has ended. Approve again in your wallet", 'Not enough SOL in your game balance', 'Permission length must be between one second and 7 days', 'Referral rates must be 15% or less, with tiers in rising order', 'The referral accounts for this player are missing or wrong', 'The fee wallet passed in is not the one the admin set', 'A creature passed in is not this player’s, or is listed twice', 'This creature already holds the most stakes it can. Unlock one first', 'Nothing on this creature has finished its lock yet'];
 
 export function makeChain(web3, cfg) {
   const { PublicKey, TransactionInstruction, Transaction, SystemProgram, Keypair } = web3;
@@ -50,7 +50,6 @@ export function makeChain(web3, cfg) {
   const pdas = {
     config: () => find(text('config')),
     vault: () => find(text('vault')),
-    rewards: () => find(text('rewards')),
     treasury: () => find(text('treasury')),
     species: id => find(text('species'), u8(id)),
     player: owner => find(text('player'), pk(owner).toBytes()),
@@ -67,7 +66,7 @@ export function makeChain(web3, cfg) {
   // The order of accounts in each list must match the program exactly.
   const ix = {
     initialize: (admin, { tiersBps }) => make('initialize',
-      [W(admin, true), W(pdas.config()), W(pdas.vault()), W(pdas.rewards()), W(pdas.treasury()), R(SYS)],
+      [W(admin, true), W(pdas.config()), W(pdas.vault()), W(pdas.treasury()), R(SYS)],
       ...tiersBps.map(u16)),
     addSpecies: (admin, id, priceLamports) => make('add_species',
       [W(admin, true), R(pdas.config()), W(pdas.species(id)), R(SYS)], u8(id), u64(priceLamports)),
@@ -76,9 +75,9 @@ export function makeChain(web3, cfg) {
     register: owner => make('register', [W(owner, true), W(pdas.config()), W(pdas.player(owner)), R(SYS)]),
     // Plain SOL transfer. Used to give the device key a little SOL for network fees, and to send it back.
     fund: (from, to, lamports) => SystemProgram.transfer({ fromPubkey: pk(from), toPubkey: pk(to), lamports }),
-    // Pocket to wallet. The only way SOL reaches the wallet, and the only fee (5%, to the treasury). Always the owner's wallet.
+    // Pocket to wallet, paid out of the vault. The only way SOL reaches the wallet, and the only fee (5%, to the treasury).
     withdraw: (owner, lamports) => make('withdraw',
-      [W(owner, true), R(pdas.config()), W(pdas.player(owner)), W(pdas.treasury())], u64(lamports)),
+      [W(owner, true), R(pdas.config()), W(pdas.player(owner)), W(pdas.vault()), W(pdas.treasury()), R(SYS)], u64(lamports)),
     // Device permission: lets a key kept on the device reinvest and unlock without a wallet popup.
     startSession: (owner, sessionKey, seconds) => make('start_session', [R(owner, true), W(pdas.player(owner))], pk(sessionKey).toBytes(), i64(seconds)),
     endSession: (owner, auth = owner) => make('end_session', [R(auth, true), R(owner), W(pdas.player(owner))]),
@@ -93,27 +92,27 @@ export function makeChain(web3, cfg) {
     openReferrals: (owner, referrer = null) => make('open_referrals',
       [W(owner, true), W(pdas.ref(owner)), referrer ? W(pdas.ref(referrer)) : NONE, R(SYS)], referrer ? pk(referrer).toBytes() : new Uint8Array(32)),
     // No signature from the player: anyone can send these two, and the SOL can only go to that player's Pocket.
-    // Referral earnings are paid from the treasury; if it is short, it pays what it has and the rest stays owed.
-    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config()), W(pdas.treasury()), R(SYS)]),
+    // Referral earnings are paid from the vault; if it cannot cover them, it pays what it has and the rest stays owed.
+    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config()), W(pdas.vault()), R(SYS)]),
     // `ids` are the creatures to collect from (normally all the player owns).
     collect: (owner, ids) => make('collect',
-      [R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.rewards()), R(SYS), ...ids.map(i => W(pdas.creature(owner, i)))]),
+      [R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.vault()), R(SYS), ...ids.map(i => W(pdas.creature(owner, i)))]),
     // In these two, `auth` is whoever signs: the owner's wallet, or the device key.
     // Each stake's earnings go back into that same stake.
     reinvest: (owner, ids, auth = owner) => make('reinvest',
-      [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.rewards()), W(pdas.vault()), R(SYS), ...ids.map(i => W(pdas.creature(owner, i)))]),
+      [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.vault()), ...ids.map(i => W(pdas.creature(owner, i)))]),
     // Moves every stake on the creature whose lock is over into the Pocket. No fee.
     unlock: (owner, id, auth = owner) => make('unlock',
       [R(auth, true), R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.creature(owner, id)), W(pdas.vault()), R(SYS)]),
-    fundRewards: (funder, lamports) => make('fund_rewards',
-      [W(funder, true), R(pdas.config()), W(pdas.rewards()), R(SYS)], u64(lamports)),
+    // Top up the vault. Now a plain transfer: the vault is an ordinary account.
+    fundRewards: (funder, lamports) => SystemProgram.transfer({ fromPubkey: pk(funder), toPubkey: pdas.vault(), lamports }),
     withdrawFees: (admin, lamports) => make('withdraw_fees',
-      [W(admin, true), R(pdas.config()), W(pdas.treasury()), R(SYS)], u64(lamports)),
+      [W(admin, true), R(pdas.config()), W(pdas.treasury()), W(pdas.vault()), R(SYS)], u64(lamports)),
   };
 
   const check = (r, name) => { if (r.tag() !== ACCT[name]) throw new Error('Not a ' + name + ' account'); };
   const decode = {
-    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], totalPrincipal: r.u64(), vaultBump: r.u8(), rewardsBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
+    config: data => { const r = reader(data); check(r, 'Config'); return { admin: new PublicKey(r.key()), rentMin: r.u64(), tiersBps: [r.u16(), r.u16(), r.u16(), r.u16()], totalPrincipal: r.u64(), vaultBump: r.u8(), treasuryBump: r.u8(), bump: r.u8(), rateIndex: [r.u64(), r.u64(), r.u64(), r.u64()], indexAt: r.i64(), totalPaid: r.u64(), players: r.u64() }; },
     species: data => { const r = reader(data); check(r, 'Species'); return { id: r.u8(), price: r.u64(), onSale: r.bool(), bump: r.u8() }; },
     player: data => { const r = reader(data); check(r, 'Player'); return { owner: new PublicKey(r.key()), kindsOwned: r.u8(), activeCount: r.u8(), activeValue: r.u64(), acc: r.u64(), indexMark: r.u64(), totalEarned: r.u64(), balance: r.u64(), sessionKey: new PublicKey(r.key()), sessionExpires: r.i64(), bump: r.u8() }; },
     refInfo: data => { const r = reader(data); check(r, 'RefInfo'); const o = { owner: new PublicKey(r.key()), referrer: new PublicKey(r.key()), pending: r.u64(), total: r.u64(), friends: r.u32(), bump: r.u8() }; o.hasReferrer = !o.referrer.equals(PublicKey.default); return o; },
@@ -123,10 +122,10 @@ export function makeChain(web3, cfg) {
   // Everything the game needs for one player, read in two network calls.
   async function fetchState(connection, owner, speciesCount, deviceKey) {
     const ids = Array.from({ length: speciesCount }, (_, i) => i);
-    const keys = [pdas.config(), pdas.rewards(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), ...(deviceKey ? [pk(deviceKey)] : [])];
+    const keys = [pdas.config(), pdas.vault(), pdas.player(owner), pk(owner), ...ids.map(i => pdas.creature(owner, i)), ...ids.map(i => pdas.species(i)), pdas.ref(owner), ...(deviceKey ? [pk(deviceKey)] : [])];
     const infos = [];
     for (let i = 0; i < keys.length; i += 100) infos.push(...await connection.getMultipleAccountsInfo(keys.slice(i, i + 100)));
-    const [cfgInfo, rewardsInfo, playerInfo, walletInfo] = infos;
+    const [cfgInfo, vaultInfo, playerInfo, walletInfo] = infos;
     if (!cfgInfo) throw new Error('The program has not been set up on this network yet');
     const config = decode.config(cfgInfo.data);
     const creatures = [], species = [];
@@ -137,7 +136,7 @@ export function makeChain(web3, cfg) {
       deviceLamports: deviceKey && infos[5 + 2 * speciesCount] ? infos[5 + 2 * speciesCount].lamports : 0,
       balance: walletInfo ? walletInfo.lamports : 0, // SOL in the wallet itself
       gameBalance: playerInfo ? decode.player(playerInfo.data).balance : 0,
-      rewardsSpendable: Math.max(0, (rewardsInfo ? rewardsInfo.lamports : 0) - config.rentMin) };
+      vaultSpendable: Math.max(0, (vaultInfo ? vaultInfo.lamports : 0) - config.rentMin) };
   }
 
   // Asks the wallet to sign and send, then waits until the network confirms it.

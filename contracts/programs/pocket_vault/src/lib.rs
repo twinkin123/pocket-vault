@@ -5,53 +5,26 @@
 //!
 //! Everything is paid in SOL. Amounts are in lamports (1 SOL = 1,000,000,000).
 //!
-//! What a player does
-//!   buy / add_value  Pay for a creature or power one up. Each payment is its
-//!                    own stake (`Lot`) with its own lock; a later payment
-//!                    never changes an earlier stake's unlock time. Paid from
-//!                    the Pocket first, then the wallet. Signed by the wallet.
-//!   collect          Earnings go to the player's Pocket. Anyone can send it.
-//!   reinvest         Each stake's earnings are added to that same stake.
-//!   unlock           Stakes whose lock is over move to the Pocket. No fee.
-//!   withdraw         Pocket to wallet, minus the 5% withdrawal fee. This is
-//!                    the only way SOL reaches a wallet and the only fee.
+//! One account holds every lamport: `vault`. Everything incoming goes into it
+//! and everything outgoing is paid out of it. A player's Pocket is a number on
+//! their `Player` account, not lamports of its own; `withdraw` pays it out of
+//! the vault.
 //!
-//! Earning. Every stake earns. The daily rate depends on how many of the
-//! player's creatures "count" (power at least the price they were bought
-//! at): tier 1 to 4, with at least tier 1 while anything is staked. The rates
-//! are set once at `initialize` and can never be changed (see
-//! `math::index_now`). A stake keeps earning after its lock ends, until it is
-//! unlocked.
+//! Two accounts that only this program can sign for:
+//!   vault    : every lamport. Source of all outgoing.
+//!   treasury : withdrawal fees. Only the admin takes from it.
 //!
 //! Fixed rules. The 21-day lock, the 5% withdrawal fee, the daily rates and the
 //! invite shares cannot be changed by anyone. The admin can only add creatures
-//! to the shop, reprice or retire them, and withdraw the treasury.
-//!
-//! Where the money sits. Three accounts that only this program can sign for:
-//!   vault    : everything staked. Always equals the sum of all stakes. No
-//!              admin instruction can take money out of it; only `unlock` does.
-//!   rewards  : the pool earnings are paid from. Anyone can fund it. If it is
-//!              empty, earnings wait; they are never paid from the vault.
-//!   treasury : every withdrawal fee, and anything the admin adds. Pays
-//!              referral shares. The admin can withdraw it.
-//! A player's Pocket is held as lamports on their own `Player` account.
-//!
-//! Referrals. An invited player gets the full power they pay for. The inviter
-//! is owed a share of each of their stakes (5% to 15% by size), paid from the
-//! treasury into the inviter's Pocket when claimed. If the treasury is short
-//! it pays what it has and the rest stays owed. One level only.
+//! to the shop, reprice or retire them, and take the fees.
 //!
 //! Device key. With a wallet approval a player can let a key kept on their
-//! device act for up to 7 days. That key can only reinvest and unlock. It can
-//! never buy, power up or withdraw, so it can never move SOL to or from a
-//! wallet.
+//! device act for up to 7 days. That key can only reinvest and unlock.
 //!
-//! Layout notes for anyone changing this file. Account fields are stored in
-//! the order they are declared, and error numbers follow the order of
-//! `VaultError`, which the client mirrors by position. Add new fields and new
-//! errors at the end. A few names are older than the rules they now carry:
-//! `Player::active_count` is the number of creatures that count,
-//! `Player::active_value` is everything the player has staked,
+//! Layout notes. Account fields are stored in the order declared and error
+//! numbers follow `VaultError`, which the client mirrors by position. Add new
+//! fields and new errors at the end. `Player::active_count` is the number of
+//! creatures that count, `Player::active_value` is everything staked,
 //! `Creature::active` means "counts".
 
 use anchor_lang::prelude::*;
@@ -60,25 +33,17 @@ use anchor_lang::system_program::{self, Transfer};
 declare_id!("8yH8U72EchrJ9fEfjbLCttBP5HXEgC14e6mHG7QWciJ6");
 
 /// Fixed rules. Nobody, the admin included, can change these.
-pub const HOLD_SECS: i64 = 21 * 86_400; // every stake is locked for 21 days
-pub const WITHDRAW_FEE_BPS: u16 = 500; // 5% on withdrawing to a wallet, the only fee
+pub const HOLD_SECS: i64 = 21 * 86_400;
+pub const WITHDRAW_FEE_BPS: u16 = 500;
 
-/// Invite shares, fixed: nothing in a stake below 0.1 SOL, then 5%, 7%, 8%, 10% and 15% of each stake by
-/// its size, with the tiers changing above 65, 130, 650 and 1,300 SOL.
 pub const REF_MIN_STAKE: u64 = 100_000_000;
 pub const REF_BOUNDS: [u64; 4] = [65_000_000_000, 130_000_000_000, 650_000_000_000, 1_300_000_000_000];
 pub const REF_BPS: [u16; 5] = [500, 700, 800, 1_000, 1_500];
 
-/// The highest daily rate `initialize` accepts.
-pub const MAX_RATE_BPS: u16 = 250; // 2.5% a day
-/// How many rate tiers there are: one, two, three, and four or more creatures.
+pub const MAX_RATE_BPS: u16 = 250;
 pub const TEAM_SIZE: usize = 4;
-/// The most stakes one creature can hold at once. Unlock some to make room.
 pub const MAX_LOTS: usize = 32;
-/// Where the rate index starts. A player whose mark is below this has nothing
-/// staked yet (see `Player::update`).
 pub const INDEX_BASE: u64 = 1 << 40;
-/// A device permission can last at most this long before the wallet must approve again.
 pub const MAX_SESSION_SECS: i64 = 7 * 86_400;
 
 /// Pure maths, kept apart so it can be unit tested without a validator.
@@ -86,16 +51,11 @@ pub mod math {
     pub const BPS: u128 = 10_000;
     pub const DAY: u128 = 86_400;
 
-    /// The rate index: daily rate (in basis points) added up over time, in
-    /// basis-point-seconds. It only ever grows. Earnings between two moments
-    /// are `value * (index now - index then)`, so a rate change affects only
-    /// the time after it, never the time before.
     pub fn index_now(base: u64, rate: u16, since_secs: i64) -> u64 {
         let secs = since_secs.max(0) as u128;
         (base as u128 + rate as u128 * secs).min(u64::MAX as u128) as u64
     }
 
-    /// New pending amount after the rate index has moved by `index_delta`.
     pub fn earn(pending: u64, active_value: u64, index_delta: u64) -> u64 {
         if index_delta == 0 || active_value == 0 {
             return pending;
@@ -104,9 +64,6 @@ pub mod math {
         (pending as u128 + earned).min(u64::MAX as u128) as u64
     }
 
-    /// The referral share, in basis points, for one stake of `amount`.
-    /// Below `min_stake` nothing is paid. `bounds` are the tops of the first
-    /// four tiers: a stake above a bound moves to the next rate.
     pub fn ref_bps(amount: u64, min_stake: u64, bounds: &[u64; 4], bps: &[u16; 5]) -> u16 {
         if amount < min_stake {
             return 0;
@@ -115,12 +72,10 @@ pub mod math {
         bps[tier]
     }
 
-    /// A device permission works only before its end time.
     pub fn session_live(now: i64, expires: i64) -> bool {
         expires > 0 && now < expires
     }
 
-    /// Fee on `amount` at `bps` basis points, rounded down.
     pub fn fee(amount: u64, bps: u16) -> u64 {
         (amount as u128 * bps as u128 / BPS) as u64
     }
@@ -130,18 +85,14 @@ pub mod math {
 pub mod pocket_vault {
     use super::*;
 
-    /// One-time setup. Opens the three money accounts with their rent minimum.
-    pub fn initialize(
-        ctx: Context<Initialize>,
-        tiers_bps: [u16; 4],
-    ) -> Result<()> {
+    /// One-time setup. Opens the vault and treasury with their rent minimums and
+    /// sets the daily rates for good.
+    pub fn initialize(ctx: Context<Initialize>, tiers_bps: [u16; 4]) -> Result<()> {
         check_rates(&tiers_bps)?;
         let c = &mut ctx.accounts.config;
         c.admin = ctx.accounts.admin.key();
-        // Each money account must always keep the rent minimum, so the admin
-        // puts that in once and the program never pays it out.
         let rent_min = Rent::get()?.minimum_balance(0);
-        for to in [&ctx.accounts.vault, &ctx.accounts.rewards, &ctx.accounts.treasury] {
+        for to in [&ctx.accounts.vault, &ctx.accounts.treasury] {
             send_in(&ctx.accounts.system_program, &ctx.accounts.admin, to, rent_min)?;
         }
         c.rent_min = rent_min;
@@ -152,7 +103,6 @@ pub mod pocket_vault {
         c.total_paid = 0;
         c.players = 0;
         c.vault_bump = ctx.bumps.vault;
-        c.rewards_bump = ctx.bumps.rewards;
         c.treasury_bump = ctx.bumps.treasury;
         c.bump = ctx.bumps.config;
         Ok(())
@@ -198,23 +148,34 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Send SOL from the Pocket to the owner's wallet. This is the only way
-    /// SOL reaches a wallet, and the only place a fee is taken. Only the
-    /// owner's wallet can do it.
+    /// Pocket to wallet, paid out of the vault. The only way SOL reaches a
+    /// wallet, and the only fee: 5%, into the treasury. Only the owner can do it.
     pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
+        let cfg = &ctx.accounts.config;
         let p = &mut ctx.accounts.player;
         require!(amount <= p.balance, VaultError::NotEnoughBalance);
         p.balance -= amount;
         let fee = math::fee(amount, WITHDRAW_FEE_BPS);
         if fee > 0 {
-            move_lamports(&p.to_account_info(), &ctx.accounts.treasury.to_account_info(), fee)?;
+            send_out(
+                &ctx.accounts.system_program,
+                &ctx.accounts.vault,
+                ctx.accounts.treasury.to_account_info(),
+                fee,
+                &[b"vault", &[cfg.vault_bump]],
+            )?;
         }
-        move_lamports(&p.to_account_info(), &ctx.accounts.owner.to_account_info(), amount - fee)
+        send_out(
+            &ctx.accounts.system_program,
+            &ctx.accounts.vault,
+            ctx.accounts.owner.to_account_info(),
+            amount - fee,
+            &[b"vault", &[cfg.vault_bump]],
+        )
     }
 
-    /// Owner: let `session_key` play for `duration_secs`. Replaces any earlier
-    /// permission.
+    /// Owner: let `session_key` play for `duration_secs`.
     pub fn start_session(ctx: Context<StartSession>, session_key: Pubkey, duration_secs: i64) -> Result<()> {
         require!(
             duration_secs > 0 && duration_secs <= MAX_SESSION_SECS,
@@ -237,9 +198,7 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Open a player's referral record. Needed to invite others, and it is
-    /// where a player records who invited them. The inviter can only be named
-    /// here, once, and can never be the player themselves.
+    /// Open a player's referral record. The inviter can only be named here, once.
     pub fn open_referrals(ctx: Context<OpenReferrals>, referrer: Pubkey) -> Result<()> {
         let me = &mut ctx.accounts.ref_info;
         me.owner = ctx.accounts.owner.key();
@@ -257,33 +216,30 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Pay a player's unclaimed referral earnings into their Pocket, from the
-    /// treasury. If the treasury holds less than is owed, it pays what it
-    /// has and the rest stays owed. Anyone may send this; the SOL can only go
-    /// to that player's own Pocket. It never touches the vault.
+    /// Pay a player's unclaimed referral earnings into their Pocket, out of the
+    /// vault. If the vault cannot cover it, it pays what it has and the rest
+    /// stays owed. Anyone may send this.
     pub fn claim_referral(ctx: Context<ClaimReferral>) -> Result<()> {
         let cfg = &ctx.accounts.config;
         let r = &mut ctx.accounts.ref_info;
-        let pay = r.pending.min(spendable(&ctx.accounts.treasury, cfg.rent_min));
+        let pay = r.pending.min(spendable(&ctx.accounts.vault, cfg.rent_min));
         require!(pay > 0, VaultError::NothingToCollect);
         r.pending -= pay;
         let p = &mut ctx.accounts.player;
         send_out(
             &ctx.accounts.system_program,
-            &ctx.accounts.treasury,
+            &ctx.accounts.vault,
             p.to_account_info(),
             pay,
-            &[b"treasury", &[cfg.treasury_bump]],
+            &[b"vault", &[cfg.vault_bump]],
         )?;
         p.balance = add(p.balance, pay)?;
         Ok(())
     }
 
     /// Buy a creature. `from_pocket` lamports of the price come out of the
-    /// Pocket and the rest from the owner's wallet. If the player was
-    /// invited, the inviter's share is recorded for them and paid from the
-    /// treasury; the whole price goes into the vault as the creature's first
-    /// stake, locked for 21 days.
+    /// Pocket and the rest from the owner's wallet into the vault. The whole
+    /// price becomes the creature's first stake, locked for 21 days.
     pub fn buy(ctx: Context<Buy>, from_pocket: u64) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
@@ -292,9 +248,8 @@ pub mod pocket_vault {
         let price = species.price;
 
         let player = &mut ctx.accounts.player;
-        pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, price, from_pocket)?;
+        pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, &ctx.accounts.vault, price, from_pocket)?;
         referral_credit(price, &player.owner, &ctx.accounts.my_ref, &mut ctx.accounts.referrer_ref)?;
-        move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), price)?;
         player.update(cfg, now);
         player.kinds_owned = player.kinds_owned.checked_add(1).ok_or(VaultError::Overflow)?;
 
@@ -303,7 +258,7 @@ pub mod pocket_vault {
         c.species = species.id;
         c.base_price = price;
         c.value = price;
-        c.active = true; // it counts toward the rate: its power is its price
+        c.active = true;
         c.carry = 0;
         c.bump = ctx.bumps.creature;
         c.lots = vec![Lot { amount: price, pending: 0, snap: player.acc, ready_at: now.saturating_add(HOLD_SECS) }];
@@ -314,17 +269,15 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Power up a creature you own. The amount is a new stake with its own
-    /// lock, counted from now. It never changes the dates of earlier stakes.
+    /// Power up a creature you own. The amount is a new stake with its own lock.
     pub fn add_value(ctx: Context<AddValue>, amount: u64, from_pocket: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
 
         let player = &mut ctx.accounts.player;
-        pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, amount, from_pocket)?;
+        pay_in(&ctx.accounts.system_program, &ctx.accounts.owner, player, &ctx.accounts.vault, amount, from_pocket)?;
         referral_credit(amount, &player.owner, &ctx.accounts.my_ref, &mut ctx.accounts.referrer_ref)?;
-        move_lamports(&player.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
         player.update(cfg, now);
         let c = &mut ctx.accounts.creature;
         require!(c.lots.len() < MAX_LOTS, VaultError::TooManyStakes);
@@ -339,18 +292,15 @@ pub mod pocket_vault {
         cfg.total_principal = add(cfg.total_principal, amount)?;
         Ok(())
     }
-
-    /// Move what the creatures passed in have earned into the player's
-    /// Pocket. Paid from the rewards pool only; anything the pool cannot cover
-    /// stays waiting. The player does not have to sign: whoever sends the
-    /// transaction, the SOL goes to the player's own Pocket and nowhere else.
-    /// The creatures are passed as extra accounts.
+    /// Move what the creatures passed in have earned into the player's Pocket,
+    /// out of the vault. Anything the vault cannot cover stays waiting. Nobody
+    /// has to sign: the SOL can only go to that player's Pocket.
     pub fn collect<'info>(ctx: Context<'info, Collect<'info>>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
         let player = &mut ctx.accounts.player;
         player.update(cfg, now);
-        let mut budget = spendable(&ctx.accounts.rewards, cfg.rent_min);
+        let mut budget = spendable(&ctx.accounts.vault, cfg.rent_min);
         let mut pay: u64 = 0;
         for mut c in load_creatures(ctx.remaining_accounts, &player.owner)? {
             c.settle(player.acc);
@@ -369,10 +319,10 @@ pub mod pocket_vault {
         require!(pay > 0, VaultError::NothingToCollect);
         send_out(
             &ctx.accounts.system_program,
-            &ctx.accounts.rewards,
+            &ctx.accounts.vault,
             player.to_account_info(),
             pay,
-            &[b"rewards", &[cfg.rewards_bump]],
+            &[b"vault", &[cfg.vault_bump]],
         )?;
         player.balance = add(player.balance, pay)?;
         player.total_earned = add(player.total_earned, pay)?;
@@ -380,16 +330,15 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Feed earnings back in: each stake's earnings are added to that same
-    /// stake. The money moves from the rewards pool into the vault. No stake's
-    /// lock changes. The creatures are passed as extra accounts.
+    /// Feed earnings back in: each stake's earnings become part of that same
+    /// stake. The lamports are already in the vault, so nothing moves.
     pub fn reinvest<'info>(ctx: Context<'info, Reinvest<'info>>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
         let player = &mut ctx.accounts.player;
         player.check_authority(&ctx.accounts.authority.key(), now)?;
         player.update(cfg, now);
-        let mut budget = spendable(&ctx.accounts.rewards, cfg.rent_min);
+        let mut budget = spendable(&ctx.accounts.vault, cfg.rent_min);
         let mut total: u64 = 0;
         let mut gained: u8 = 0;
         for mut c in load_creatures(ctx.remaining_accounts, &player.owner)? {
@@ -411,13 +360,6 @@ pub mod pocket_vault {
             c.exit(&crate::ID)?;
         }
         require!(total > 0, VaultError::NothingToCollect);
-        send_out(
-            &ctx.accounts.system_program,
-            &ctx.accounts.rewards,
-            ctx.accounts.vault.to_account_info(),
-            total,
-            &[b"rewards", &[cfg.rewards_bump]],
-        )?;
         player.total_earned = add(player.total_earned, total)?;
         player.active_value = add(player.active_value, total)?;
         player.active_count = player.active_count.checked_add(gained).ok_or(VaultError::Overflow)?;
@@ -428,8 +370,7 @@ pub mod pocket_vault {
     }
 
     /// Move every stake on this creature whose lock is over into the player's
-    /// Pocket. No fee. Stakes still locked stay where they are. Earnings those
-    /// stakes had waiting stay collectable.
+    /// Pocket, out of the vault. No fee.
     pub fn unlock(ctx: Context<Unlock>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
@@ -461,7 +402,7 @@ pub mod pocket_vault {
         player.balance = add(player.balance, out)?;
         player.active_value = sub(player.active_value, out)?;
         if c.active && c.value < c.base_price {
-            c.active = false; // below its price it no longer counts toward the rate
+            c.active = false;
             player.active_count = player.active_count.saturating_sub(1);
         }
         player.remark(cfg, now);
@@ -469,15 +410,8 @@ pub mod pocket_vault {
         Ok(())
     }
 
-    /// Anyone can add money to the rewards pool that earnings are paid from.
-    pub fn fund_rewards(ctx: Context<FundRewards>, amount: u64) -> Result<()> {
-        require!(amount > 0, VaultError::ZeroAmount);
-        send_in(&ctx.accounts.system_program, &ctx.accounts.funder, &ctx.accounts.rewards, amount)?;
-        Ok(())
-    }
-
-    /// Admin: withdraw collected fees from the treasury. This is the only
-    /// account the admin can take money from.
+    /// Admin: take the collected fees. The treasury records them; the vault pays
+    /// them out.
     pub fn withdraw_fees(ctx: Context<WithdrawFees>, amount: u64) -> Result<()> {
         require!(amount > 0, VaultError::ZeroAmount);
         let cfg = &ctx.accounts.config;
@@ -485,12 +419,13 @@ pub mod pocket_vault {
             amount <= spendable(&ctx.accounts.treasury, cfg.rent_min),
             VaultError::NotEnoughFees
         );
+        move_lamports(&ctx.accounts.treasury.to_account_info(), &ctx.accounts.vault.to_account_info(), amount)?;
         send_out(
             &ctx.accounts.system_program,
-            &ctx.accounts.treasury,
+            &ctx.accounts.vault,
             ctx.accounts.admin.to_account_info(),
             amount,
-            &[b"treasury", &[cfg.treasury_bump]],
+            &[b"vault", &[cfg.vault_bump]],
         )?;
         Ok(())
     }
@@ -502,63 +437,33 @@ fn check_rates(tiers: &[u16; 4]) -> Result<()> {
     Ok(())
 }
 
-/// SOL from a signer into one of the program's accounts.
-fn send_in<'info>(
-    sys: &Program<'info, System>,
-    from: &Signer<'info>,
-    to: &SystemAccount<'info>,
-    lamports: u64,
-) -> Result<()> {
+fn send_in<'info>(sys: &Program<'info, System>, from: &Signer<'info>, to: &SystemAccount<'info>, lamports: u64) -> Result<()> {
     system_program::transfer(
-        CpiContext::new(
-            sys.key(),
-            Transfer { from: from.to_account_info(), to: to.to_account_info() },
-        ),
+        CpiContext::new(sys.key(), Transfer { from: from.to_account_info(), to: to.to_account_info() }),
         lamports,
     )
 }
 
-/// SOL out of one of the program's accounts. `seeds` are that account's seeds.
-fn send_out<'info>(
-    sys: &Program<'info, System>,
-    from: &SystemAccount<'info>,
-    to: AccountInfo<'info>,
-    lamports: u64,
-    seeds: &[&[u8]],
-) -> Result<()> {
+fn send_out<'info>(sys: &Program<'info, System>, from: &SystemAccount<'info>, to: AccountInfo<'info>, lamports: u64, seeds: &[&[u8]]) -> Result<()> {
     system_program::transfer(
-        CpiContext::new_with_signer(
-            sys.key(),
-            Transfer { from: from.to_account_info(), to },
-            &[seeds],
-        ),
+        CpiContext::new_with_signer(sys.key(), Transfer { from: from.to_account_info(), to }, &[seeds]),
         lamports,
     )
 }
 
-/// Pays `amount` into the player's account: `from_pocket` of it is taken from
-/// the Pocket and the rest comes from the owner's wallet.
-fn pay_in<'info>(
-    sys: &Program<'info, System>,
-    owner: &Signer<'info>,
-    player: &mut Account<'info, Player>,
-    amount: u64,
-    from_pocket: u64,
-) -> Result<()> {
+/// Takes `amount` from the Pocket and sends the rest from the owner's wallet
+/// into the vault.
+fn pay_in<'info>(sys: &Program<'info, System>, owner: &Signer<'info>, player: &mut Account<'info, Player>,
+                 vault: &SystemAccount<'info>, amount: u64, from_pocket: u64) -> Result<()> {
     require!(from_pocket <= amount, VaultError::NotEnoughBalance);
     player.spend(from_pocket)?;
     let from_wallet = amount - from_pocket;
     if from_wallet > 0 {
-        system_program::transfer(
-            CpiContext::new(sys.key(), Transfer { from: owner.to_account_info(), to: player.to_account_info() }),
-            from_wallet,
-        )?;
+        send_in(sys, owner, vault, from_wallet)?;
     }
     Ok(())
 }
 
-/// Loads creatures passed as extra accounts. Each must be a creature of
-/// `owner` at its proper address, writable, and listed once.
 fn load_creatures<'info>(rem: &'info [AccountInfo<'info>], owner: &Pubkey) -> Result<Vec<Account<'info, Creature>>> {
     let mut out = Vec::with_capacity(rem.len());
     for (i, info) in rem.iter().enumerate() {
@@ -574,18 +479,7 @@ fn load_creatures<'info>(rem: &'info [AccountInfo<'info>], owner: &Pubkey) -> Re
     Ok(out)
 }
 
-/// If the player was invited, records the inviter's share of this stake as
-/// owed to the inviter. Nothing is taken from the stake: the player gets the
-/// full power they paid for. The share is paid from the treasury when the
-/// inviter claims it. Does nothing for a player nobody invited.
-fn referral_credit<'info>(
-    amount: u64,
-    player_owner: &Pubkey,
-    my_ref: &UncheckedAccount<'info>,
-    referrer_ref: &mut Option<Account<'info, RefInfo>>,
-) -> Result<()> {
-    // `my_ref` is at a fixed address for this player, so it cannot be left out
-    // or swapped. No record there means nobody invited them.
+fn referral_credit<'info>(amount: u64, player_owner: &Pubkey, my_ref: &UncheckedAccount<'info>, referrer_ref: &mut Option<Account<'info, RefInfo>>) -> Result<()> {
     if my_ref.data_is_empty() || *my_ref.owner != crate::ID {
         return Ok(());
     }
@@ -602,7 +496,6 @@ fn referral_credit<'info>(
     Ok(())
 }
 
-/// Lamports straight from an account this program owns to any other account.
 fn move_lamports(from: &AccountInfo, to: &AccountInfo, lamports: u64) -> Result<()> {
     let f = from.lamports().checked_sub(lamports).ok_or_else(|| error!(VaultError::Overflow))?;
     let t = to.lamports().checked_add(lamports).ok_or_else(|| error!(VaultError::Overflow))?;
@@ -630,24 +523,18 @@ fn sub(a: u64, b: u64) -> Result<u64> {
 #[derive(InitSpace)]
 pub struct Config {
     pub admin: Pubkey,
-    /// Lamports each money account must always keep. Never paid out.
+    /// Lamports the vault and treasury must always keep. Never paid out.
     pub rent_min: u64,
-    /// Daily rate in basis points for 1, 2, 3 and 4 active creatures.
     pub tiers_bps: [u16; 4],
-    /// Sum of every creature's value, in lamports. Should always equal the
-    /// vault balance above the rent minimum.
+    /// Sum of every creature's value.
     pub total_principal: u64,
     pub vault_bump: u8,
-    pub rewards_bump: u8,
     pub treasury_bump: u8,
     pub bump: u8,
-    /// The rate index for a team of 1, 2, 3 and 4, as of `index_at`. See
-    /// `math::index_now`. The rates are set once, at `initialize`.
+    /// The rate index for a team of 1, 2, 3 and 4, as of `index_at`.
     pub rate_index: [u64; 4],
     pub index_at: i64,
-    /// Everything ever collected or reinvested by all players, in lamports.
     pub total_paid: u64,
-    /// How many players have registered.
     pub players: u64,
 }
 
@@ -677,20 +564,16 @@ pub struct Species {
 pub struct Player {
     pub owner: Pubkey,
     pub kinds_owned: u8,
-    /// How many of the player's creatures count toward the rate: those whose
-    /// power is at least the price they were bought at.
+    /// How many of the player's creatures count toward the rate.
     pub active_count: u8,
     /// Everything the player has staked, across all their creatures.
     pub active_value: u64,
     /// Running total of the rate this player has earned at, per unit staked.
-    /// A stake's earnings are its amount times how far this has moved since
-    /// the stake last settled. See `Player::update`.
     pub acc: u64,
-    /// The rate index for this player's tier when `acc` was last brought up
-    /// to date.
+    /// The rate index for this player's tier when `acc` was last brought up to date.
     pub index_mark: u64,
     pub total_earned: u64,
-    /// SOL the player has put in to buy with. Held on this account.
+    /// What the player can withdraw. The lamports sit in the vault.
     pub balance: u64,
     /// A key on the player's device that may play until `session_expires`.
     pub session_key: Pubkey,
@@ -704,7 +587,7 @@ pub struct RefInfo {
     pub owner: Pubkey,
     /// Who invited this player. All zeros if nobody did.
     pub referrer: Pubkey,
-    /// Referral earnings waiting to be claimed. Held on this account.
+    /// Referral earnings waiting to be claimed.
     pub pending: u64,
     /// Everything ever earned from referrals.
     pub total: u64,
@@ -739,9 +622,7 @@ impl Player {
         }
     }
 
-    /// Bring `acc` up to date: add how far the rate index for this player's
-    /// tier has moved since the last time. Call before anything that changes
-    /// what is staked or how many creatures count.
+    /// Bring `acc` up to date.
     pub fn update(&mut self, cfg: &Config, now: i64) {
         let n = self.tier();
         let index = cfg.index_for(n, now);
@@ -751,8 +632,7 @@ impl Player {
         self.index_mark = index;
     }
 
-    /// Start counting from now at the current tier. Call after anything that
-    /// changes what is staked or how many creatures count.
+    /// Start counting from now at the current tier.
     pub fn remark(&mut self, cfg: &Config, now: i64) {
         self.index_mark = cfg.index_for(self.tier(), now);
     }
@@ -761,14 +641,9 @@ impl Player {
 /// One stake: a purchase or a power-up. Each has its own lock.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Lot {
-    /// What was put in, plus anything reinvested into it.
     pub amount: u64,
-    /// Earned by this stake and not yet collected or reinvested.
     pub pending: u64,
-    /// The player's `acc` when this stake was last brought up to date.
     pub snap: u64,
-    /// When the stake can be unlocked: 21 days after it was made. Fixed for
-    /// the life of the stake.
     pub ready_at: i64,
 }
 
@@ -776,14 +651,9 @@ pub struct Lot {
 pub struct Creature {
     pub owner: Pubkey,
     pub species: u8,
-    /// Its shop price when it was bought. It counts toward the rate while its
-    /// power is at least this.
     pub base_price: u64,
-    /// Its power: the sum of its stakes.
     pub value: u64,
-    /// True while it counts toward the rate.
     pub active: bool,
-    /// Earnings left waiting by stakes that have since been unlocked.
     pub carry: u64,
     pub bump: u8,
     pub lots: Vec<Lot>,
@@ -814,8 +684,6 @@ pub struct Initialize<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"vault"], bump)]
     pub vault: SystemAccount<'info>,
-    #[account(mut, seeds = [b"rewards"], bump)]
-    pub rewards: SystemAccount<'info>,
     #[account(mut, seeds = [b"treasury"], bump)]
     pub treasury: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
@@ -861,8 +729,11 @@ pub struct Withdraw<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
+    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
+    pub vault: SystemAccount<'info>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -901,13 +772,11 @@ pub struct ClaimReferral<'info> {
     pub player: Account<'info, Player>,
     #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
-    pub treasury: SystemAccount<'info>,
+    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
+    pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
-/// Buying and powering up move SOL out of the owner's wallet, so the owner's
-/// wallet always signs them.
 #[derive(Accounts)]
 pub struct Buy<'info> {
     #[account(mut)]
@@ -925,8 +794,7 @@ pub struct Buy<'info> {
     #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
     pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
-    /// The buyer's referral record. Its address is fixed, so it cannot be
-    /// left out. It is empty if nobody invited them.
+    /// The buyer's referral record. Empty if nobody invited them.
     /// CHECK: the address is checked by the seeds; the contents are read by hand.
     #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
     pub my_ref: UncheckedAccount<'info>,
@@ -942,15 +810,12 @@ pub struct AddValue<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
-    /// Grows by one stake's worth of space when needed; the owner pays the small rent.
     #[account(mut, realloc = Creature::space(creature.lots.len() + 1), realloc::payer = owner, realloc::zero = false,
         seeds = [b"creature", owner.key().as_ref(), &[creature.species]], bump = creature.bump, has_one = owner)]
     pub creature: Account<'info, Creature>,
     #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
     pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
-    /// The buyer's referral record. Its address is fixed, so it cannot be
-    /// left out. It is empty if nobody invited them.
     /// CHECK: the address is checked by the seeds; the contents are read by hand.
     #[account(seeds = [b"ref", owner.key().as_ref()], bump)]
     pub my_ref: UncheckedAccount<'info>,
@@ -958,8 +823,6 @@ pub struct AddValue<'info> {
     pub referrer_ref: Option<Account<'info, RefInfo>>,
 }
 
-/// Anyone can send this for a player, so collecting needs no wallet popup. It
-/// is safe because the SOL can only go to that player's own Pocket.
 #[derive(Accounts)]
 pub struct Collect<'info> {
     pub owner: SystemAccount<'info>,
@@ -967,13 +830,11 @@ pub struct Collect<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
-    #[account(mut, seeds = [b"rewards"], bump = config.rewards_bump)]
-    pub rewards: SystemAccount<'info>,
+    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
+    pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
-/// In the two structs below `authority` is whoever signs: the owner's wallet,
-/// or the device key while its permission lasts. `owner` is the player's wallet.
 #[derive(Accounts)]
 pub struct Reinvest<'info> {
     pub authority: Signer<'info>,
@@ -982,11 +843,8 @@ pub struct Reinvest<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
-    #[account(mut, seeds = [b"rewards"], bump = config.rewards_bump)]
-    pub rewards: SystemAccount<'info>,
     #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
     pub vault: SystemAccount<'info>,
-    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -1005,17 +863,6 @@ pub struct Unlock<'info> {
 }
 
 #[derive(Accounts)]
-pub struct FundRewards<'info> {
-    #[account(mut)]
-    pub funder: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump)]
-    pub config: Account<'info, Config>,
-    #[account(mut, seeds = [b"rewards"], bump = config.rewards_bump)]
-    pub rewards: SystemAccount<'info>,
-    pub system_program: Program<'info, System>,
-}
-
-#[derive(Accounts)]
 pub struct WithdrawFees<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
@@ -1023,6 +870,8 @@ pub struct WithdrawFees<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"treasury"], bump = config.treasury_bump)]
     pub treasury: SystemAccount<'info>,
+    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
+    pub vault: SystemAccount<'info>,
     pub system_program: Program<'info, System>,
 }
 
@@ -1049,7 +898,7 @@ pub enum VaultError {
     TeamFull,
     #[msg("This creature is not on your team")]
     NotActive,
-    #[msg("Nothing to collect, or the rewards pool is empty")]
+    #[msg("Nothing to collect, or the vault is empty")]
     NothingToCollect,
     #[msg("You can only move value above the price the creature was bought at")]
     MoveTooLarge,
@@ -1095,21 +944,17 @@ pub enum VaultError {
 mod tests {
     use super::math::*;
 
-    const SOL: u64 = 1_000_000_000; // lamports in one SOL
+    const SOL: u64 = 1_000_000_000;
 
     #[test]
     fn a_rate_change_only_affects_the_time_after_it() {
-        // 10 days at 1% then 10 days at 2% on 1,000 SOL: 100 + 200, not 400 and not 200.
         let v = 1_000 * SOL;
         let before = index_now(0, 100, 10 * 86_400);
         let after = index_now(before, 200, 10 * 86_400);
         assert_eq!(earn(0, v, before), 100 * SOL);
         assert_eq!(earn(0, v, after), 300 * SOL);
-        // a player who was marked half way through the first stretch
         let mark = index_now(0, 100, 5 * 86_400);
         assert_eq!(earn(0, v, after - mark), 250 * SOL);
-        // the index matches the plain rate-times-time maths when nothing changes
-        // one day at 2.5% on 1,000 SOL is 25 SOL
         assert_eq!(earn(7, v, index_now(0, 250, 86_400)), 7 + 25 * SOL);
         assert_eq!(index_now(5, 250, -10), 5);
         assert_eq!(earn(u64::MAX, u64::MAX, u64::MAX), u64::MAX);
@@ -1117,7 +962,6 @@ mod tests {
 
     #[test]
     fn earnings_do_not_overflow_on_huge_values() {
-        // Absurd inputs must not panic; the result just stops at the largest number.
         assert_eq!(index_now(u64::MAX, 250, i64::MAX), u64::MAX);
         assert_eq!(earn(0, u64::MAX, u64::MAX), u64::MAX);
         assert_eq!(earn(u64::MAX, u64::MAX / 2, 250 * 86_400), u64::MAX);
@@ -1125,13 +969,12 @@ mod tests {
 
     #[test]
     fn referral_share_rises_with_the_stake() {
-        // tiers: up to 65 SOL 5%, up to 130 7%, up to 650 8%, up to 1300 10%, above 15%
         let b = [65 * SOL, 130 * SOL, 650 * SOL, 1_300 * SOL];
         let r = [500, 700, 800, 1_000, 1_500];
         let min = SOL / 10;
-        assert_eq!(ref_bps(min - 1, min, &b, &r), 0); // too small to count
+        assert_eq!(ref_bps(min - 1, min, &b, &r), 0);
         assert_eq!(ref_bps(min, min, &b, &r), 500);
-        assert_eq!(ref_bps(65 * SOL, min, &b, &r), 500); // the top of a tier still pays that tier
+        assert_eq!(ref_bps(65 * SOL, min, &b, &r), 500);
         assert_eq!(ref_bps(65 * SOL + 1, min, &b, &r), 700);
         assert_eq!(ref_bps(130 * SOL + 1, min, &b, &r), 800);
         assert_eq!(ref_bps(650 * SOL + 1, min, &b, &r), 1_000);
@@ -1142,9 +985,9 @@ mod tests {
 
     #[test]
     fn device_permission_ends_on_time() {
-        assert!(!session_live(100, 0)); // never started
+        assert!(!session_live(100, 0));
         assert!(session_live(100, 101));
-        assert!(!session_live(101, 101)); // ends exactly at the end time
+        assert!(!session_live(101, 101));
         assert!(!session_live(i64::MAX, 101));
     }
 
