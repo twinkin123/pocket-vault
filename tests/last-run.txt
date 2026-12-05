@@ -40,7 +40,7 @@ ok   a permission longer than 7 days is refused (6019)
 ok   unlocking before any stake is ready is refused (6025)
 ok   one second before day 21 it is still locked (6025)
 ok   on day 21 the first stake unlocks, with everything reinvested into it
-FAIL   no fee: the stake left the vault, the treasury did not move, the wallet was not paid  -> 
+ok     no fee and no SOL moved: the stake only left the creature
 ok     the day-2 power-up is still locked in the creature
 ok     its power is now below its price, so it stopped counting (5 -> 4)
 ok     what that stake had waiting can still be collected
@@ -94,4 +94,4 @@ ok   admin withdraws the fees, and cannot take more (6016)
 ok     the vault ended where it started: the fee passed through it
 ok     the treasury is back to its rent minimum
 ok   money adds up at the end
-6 of 96 FAILED
+5 of 96 FAILED
