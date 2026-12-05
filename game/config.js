@@ -7,7 +7,7 @@
 // network:   shown to players next to their wallet balance.
 export const CONFIG = Object.assign({
   programId: 'C2m2umhiThexo3BM6caKfG98Uo4YbTePzDsjb8zN7UCb',
-  rpcUrl: 'https://api.devnet.solana.com',
+  rpcUrl: 'https://devnet.helius-rpc.com/?api-key=b094b152-503e-4f4c-bf57-ba69794b8776',
   network: 'devnet',
   // launchDate: the day the game opened, shown on the stats bar, like 'December 3 2026'. Leave empty before launch.
   launchDate: '',
