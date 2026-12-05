@@ -1,6 +1,9 @@
 name: test
 on: [push, pull_request]
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,9 +28,13 @@ jobs:
           set +e
           node tests/test-program.mjs > /tmp/out.txt 2>&1
           code=$?
-          echo '### Failures' >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          grep '^FAIL' /tmp/out.txt >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -30 /tmp/out.txt >> $GITHUB_STEP_SUMMARY
+          cp /tmp/out.txt tests/last-run.txt
           exit $code
+      - name: Publish log
+        if: always()
+        run: |
+          git config user.name ci
+          git config user.email ci@example.com
+          git add -f tests/last-run.txt
+          git commit -m "ci: program test log [skip ci]" || true
+          git push
