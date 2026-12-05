@@ -502,13 +502,6 @@ fn referral_credit<'info>(amount: u64, player_owner: &Pubkey, my_ref: &Unchecked
     Ok(())
 }
 
-fn move_lamports(from: &AccountInfo, to: &AccountInfo, lamports: u64) -> Result<()> {
-    let f = from.lamports().checked_sub(lamports).ok_or_else(|| error!(VaultError::Overflow))?;
-    let t = to.lamports().checked_add(lamports).ok_or_else(|| error!(VaultError::Overflow))?;
-    **from.try_borrow_mut_lamports()? = f;
-    **to.try_borrow_mut_lamports()? = t;
-    Ok(())
-}
 
 /// What an account can pay out: its balance above the rent minimum.
 fn spendable(acct: &SystemAccount, rent_min: u64) -> u64 {
