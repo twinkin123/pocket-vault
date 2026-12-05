@@ -20,4 +20,14 @@ jobs:
           cp contracts/target/deploy/pocket_vault.so build/pocket_vault.so
       - run: npm install
       - run: node tests/test-chain.mjs
-      - run: node tests/test-program.mjs
+      - name: Program tests
+        run: |
+          set +e
+          node tests/test-program.mjs > /tmp/out.txt 2>&1
+          code=$?
+          echo '### Failures' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          grep '^FAIL' /tmp/out.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -30 /tmp/out.txt >> $GITHUB_STEP_SUMMARY
+          exit $code
