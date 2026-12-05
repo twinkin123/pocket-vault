@@ -19,7 +19,7 @@ SOL is involved. The economics (where earnings come from) are not decided; see
 | Reinvest | Each stake's earnings are added to that same stake. No unlock time changes. | none | wallet or device key |
 | Unlock | Every stake on a creature whose lock is over moves to the Pocket. Until then it keeps earning. The creature is kept, even at zero power. | none | wallet or device key |
 | Withdraw | Pocket to wallet. The only way SOL reaches a wallet. | 5% | wallet |
-| Invites | The inviter is owed a share of every stake their friend makes (each buy and each power-up of 0.1 SOL or more): 5% / 7% / 8% / 10% / 15% by the stake's size, with tiers changing above 65, 130, 650 and 1,300 SOL. Never on reinvested earnings. The friend keeps the full power they paid for; the share is paid from the treasury into the inviter's Pocket when claimed. | none | anyone can trigger the claim |
+| Invites | The inviter is owed a share of every stake their friend makes (each buy and each power-up of 0.1 SOL or more): 5% / 7% / 8% / 10% / 15% by the stake's size, with tiers changing above 65, 130, 650 and 1,300 SOL. Never on reinvested earnings. The friend keeps the full power they paid for; the share is paid from the vault into the inviter's Pocket when claimed. | none | anyone can trigger the claim |
 
 Other rules:
 
@@ -31,20 +31,20 @@ Other rules:
   colour, add-ons and an aura. Every creature evolves at 5x and 20x the price it was bought at.
   Evolving is looks only: earnings depend on power, not form. The form follows the creature's
   current power, so unlocking power can take it back to an earlier form.
-- **Invites.** The inviter is owed 5% to 15% of each stake a friend makes, by its size. The friend gets the full power they paid for. The share is paid from the treasury into the inviter's Pocket when they claim it; if the treasury is short it pays what it has and the rest stays owed.
+- **Invites.** The inviter is owed 5% to 15% of each stake a friend makes, by its size. The friend gets the full power they paid for. The share is paid from the vault into the inviter's Pocket when they claim it; if the vault is short it pays what it has and the rest stays owed.
 - **Device key.** Inside a player's first wallet approval the game gives a key kept on their device permission to act for 7 days. That key can only reinvest and unlock, so those need no wallet popup (collect needs no signature from the player at all). It can never buy, power up or withdraw.
 
 ## Where the money sits
 
-Three accounts that only the program can sign for:
+Two accounts that only the program can sign for:
 
 | Account | Holds | What can take money out |
 |---|---|---|
-| `vault` | Everything staked. Always equals the sum of all stakes. | Only `unlock`, into that player's Pocket. No admin function. |
-| `rewards` | The pool earnings are paid from. Anyone can fund it. | Only `collect` and `reinvest`. If it is empty, earnings wait; they are never paid from the vault. |
-| `treasury` | Every withdrawal fee, and anything the admin adds. | Referral claims and the admin's fee withdrawals. |
+| `vault` | Every lamport in the program: all stakes, and everything paid out as earnings or invite shares. | `unlock`, `collect`, `claim_referral` and the admin's fee withdrawals. No admin function can take principal. |
 
-A player's Pocket is held on their own player account.
+| `treasury` | Every withdrawal fee. | Only the admin's fee withdrawals. |
+
+A player's Pocket is a number on their own player account; the lamports behind it sit in the vault.
 
 ## What the admin can do
 
@@ -52,9 +52,9 @@ One admin wallet, set at `initialize`:
 
 - `initialize`: once, at launch. Sets the four daily rates (at most 2.5% a day) for good.
 - `add_species` / `update_species`: the shop and its prices. Creatures already bought keep their price.
-- `withdraw_fees`: take SOL out of the treasury to the admin wallet (to pay a promoter, withdraw it and send it on).
+- `withdraw_fees`: take the collected fees, paid out of the vault (to pay a promoter, withdraw it and send it on).
 
-The admin cannot take from the vault, the rewards pool or any player's Pocket.
+The admin cannot take principal or anything in a player's Pocket.
 Fixed for good, with no instruction that can change them: the 21-day lock and
 the 5% withdrawal fee (`HOLD_SECS`, `WITHDRAW_FEE_BPS`, the fee always going to
 the treasury), the invite shares (`REF_MIN_STAKE`, `REF_BOUNDS`, `REF_BPS`) and the
