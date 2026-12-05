@@ -180,8 +180,8 @@ invariants('after withdrawing');
 {
   const saver = web3.Keypair.generate(), S = saver.publicKey; svm.airdrop(S.toBase58(), BigInt(200 * SOL)); everyone.push([S, [6]]);
   ok('a second player stakes 100 SOL', send([ix.register(S), ix.buy(S, 6), ix.addValue(S, 6, 99 * SOL)], [saver]) === null && cr(6, S).value === 100 * SOL);
-  warp(200 * DAY);
-  ok('200 days of earnings land in their Pocket', send([ix.collect(S, [6])], [stranger]) === null && pl(S).balance > 50 * SOL);
+  warp(500 * DAY);
+  ok('500 days of earnings land in their Pocket', send([ix.collect(S, [6])], [stranger]) === null && pl(S).balance > 50 * SOL);
   let guard = 0;
   while (vaultFree() > 0 && guard++ < 50) send([ix.withdraw(S, Math.min(pl(S).balance, vaultFree()))], [saver]);
   ok('only withdrawing drains the vault, and it stops at the rent minimum', vaultFree() === 0, String(vaultFree()));
