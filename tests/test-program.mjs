@@ -132,7 +132,7 @@ warp(1);
 {
   const c0 = cr(6), pocket = pl().balance, vt = lamports(P.vault()), tr = lamports(P.treasury()), first = c0.lots[0].amount, w0 = lamports(O);
   ok('on day 21 the first stake unlocks, with everything reinvested into it', send([ix.unlock(O, 6)], [owner]) === null && pl().balance - pocket === first && first > SOL, String(pl().balance - pocket));
-  ok('  no fee: the stake left the vault, the treasury did not move, the wallet was not paid', vt - lamports(P.vault()) === first && lamports(P.treasury()) === tr && w0 - lamports(O) === 5000);
+  ok('  no fee and no SOL moved: the stake only left the creature', lamports(P.vault()) === vt && lamports(P.treasury()) === tr && w0 - lamports(O) === 5000);
   ok('  the day-2 power-up is still locked in the creature', cr(6).lots.length === 1 && cr(6).lots[0].readyAt === t0 + HOLD + 2 * DAY && cr(6).value === cr(6).lots[0].amount);
   ok('  its power is now below its price, so it stopped counting (5 -> 4)', !cr(6).active && pl().activeCount === 4);
   ok('  what that stake had waiting can still be collected', cr(6).carry > 0 && send([ix.collect(O, ALL)], [stranger]) === null && cr(6).carry === 0);
