@@ -66,8 +66,8 @@ ok   a 33rd is refused until one is unlocked (6024)
 ok   a second player stakes 100 SOL
 ok   500 days of earnings land in their Pocket
 ok   only withdrawing drains the vault, and it stops at the rent minimum
-ok     one more withdraw takes the rent minimum too
-ok   with the vault empty, withdraw is refused and the Pocket keeps its number
+ok     the vault is left holding its rent minimum
+ok   with the vault empty, withdraw is refused (6018) and the Pocket keeps its number
 ok     but unlock still works: it only moves a number
 ok   once the vault is funded again, the unlocked stake can be withdrawn
 ok   money adds up after the vault ran dry
