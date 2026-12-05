@@ -85,7 +85,7 @@ for (const [nameRaw, [ix, named]] of Object.entries(cases)) {
 ok('all ' + Object.keys(structs).length + ' Rust account structs are covered', Object.keys(structs).every(n => Object.keys(cases).some(k => k.trim() === n)), Object.keys(structs).join());
 
 ok('withdraw pays out of the vault and sends the fee to the treasury', (() => { const k = chain.ix.withdraw(owner, 5).keys; return k.length === 6 && k[3].pubkey.equals(chain.pdas.vault()) && k[4].pubkey.equals(chain.pdas.treasury()) && k[4].isWritable; })());
-ok('collect and reinvest pass the creatures as extra writable accounts', (() => { const k = chain.ix.collect(owner, [3, 7]).keys, r = chain.ix.reinvest(owner, [3], device).keys; return k.length === 7 && k[5].pubkey.equals(chain.pdas.creature(owner, 3)) && k[6].isWritable && r[r.length - 1].pubkey.equals(chain.pdas.creature(owner, 3)) && r[0].pubkey.equals(device) && r[0].isSigner; })());
+ok('collect and reinvest pass the creatures as extra writable accounts', (() => { const k = chain.ix.collect(owner, [3, 7]).keys, r = chain.ix.reinvest(owner, [3], device).keys; return k.length === 5 && k[3].pubkey.equals(chain.pdas.creature(owner, 3)) && k[4].isWritable && r[r.length - 1].pubkey.equals(chain.pdas.creature(owner, 3)) && r[0].pubkey.equals(device) && r[0].isSigner; })());
 
 ok('decode Config: rate index and totals', c.rateIndex.join() === '1000,2000,3000,5000' && c.indexAt === 1_800_000_000 && c.totalPaid === 123_456_789 && c.players === 42, JSON.stringify(c));
 ok('pendingNow matches the program: 10 days at 0.5%, then a change only affects the time after it', (() => {

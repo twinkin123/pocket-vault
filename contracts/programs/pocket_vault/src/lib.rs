@@ -220,19 +220,11 @@ pub mod pocket_vault {
     /// vault. If the vault cannot cover it, it pays what it has and the rest
     /// stays owed. Anyone may send this.
     pub fn claim_referral(ctx: Context<ClaimReferral>) -> Result<()> {
-        let cfg = &ctx.accounts.config;
         let r = &mut ctx.accounts.ref_info;
-        let pay = r.pending.min(spendable(&ctx.accounts.vault, cfg.rent_min));
+        let pay = r.pending;
         require!(pay > 0, VaultError::NothingToCollect);
-        r.pending -= pay;
+        r.pending = 0;
         let p = &mut ctx.accounts.player;
-        send_out(
-            &ctx.accounts.system_program,
-            &ctx.accounts.vault,
-            p.to_account_info(),
-            pay,
-            &[b"vault", &[cfg.vault_bump]],
-        )?;
         p.balance = add(p.balance, pay)?;
         Ok(())
     }
@@ -292,38 +284,26 @@ pub mod pocket_vault {
         cfg.total_principal = add(cfg.total_principal, amount)?;
         Ok(())
     }
-    /// Move what the creatures passed in have earned into the player's Pocket,
-    /// out of the vault. Anything the vault cannot cover stays waiting. Nobody
-    /// has to sign: the SOL can only go to that player's Pocket.
+    /// Move what the creatures passed in have earned into the player's Pocket.
+    /// Nothing leaves the vault: `pending` becomes a number the player can
+    /// withdraw later. Nobody has to sign.
     pub fn collect<'info>(ctx: Context<'info, Collect<'info>>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let cfg = &mut ctx.accounts.config;
         let player = &mut ctx.accounts.player;
         player.update(cfg, now);
-        let mut budget = spendable(&ctx.accounts.vault, cfg.rent_min);
         let mut pay: u64 = 0;
         for mut c in load_creatures(ctx.remaining_accounts, &player.owner)? {
             c.settle(player.acc);
-            let take = c.carry.min(budget);
-            c.carry -= take;
-            budget -= take;
-            pay += take;
+            pay = add(pay, c.carry)?;
+            c.carry = 0;
             for l in c.lots.iter_mut() {
-                let take = l.pending.min(budget);
-                l.pending -= take;
-                budget -= take;
-                pay += take;
+                pay = add(pay, l.pending)?;
+                l.pending = 0;
             }
             c.exit(&crate::ID)?;
         }
         require!(pay > 0, VaultError::NothingToCollect);
-        send_out(
-            &ctx.accounts.system_program,
-            &ctx.accounts.vault,
-            player.to_account_info(),
-            pay,
-            &[b"vault", &[cfg.vault_bump]],
-        )?;
         player.balance = add(player.balance, pay)?;
         player.total_earned = add(player.total_earned, pay)?;
         cfg.total_paid = cfg.total_paid.saturating_add(pay);
@@ -338,17 +318,15 @@ pub mod pocket_vault {
         let player = &mut ctx.accounts.player;
         player.check_authority(&ctx.accounts.authority.key(), now)?;
         player.update(cfg, now);
-        let mut budget = spendable(&ctx.accounts.vault, cfg.rent_min);
         let mut total: u64 = 0;
         let mut gained: u8 = 0;
         for mut c in load_creatures(ctx.remaining_accounts, &player.owner)? {
             c.settle(player.acc);
             let mut grew: u64 = 0;
             for l in c.lots.iter_mut() {
-                let amt = l.pending.min(budget);
+                let amt = l.pending;
                 l.pending -= amt;
                 l.amount = add(l.amount, amt)?;
-                budget -= amt;
                 grew += amt;
             }
             c.value = add(c.value, grew)?;
@@ -392,13 +370,6 @@ pub mod pocket_vault {
         require!(out > 0, VaultError::NothingReady);
         c.carry = add(c.carry, waiting)?;
         c.value = sub(c.value, out)?;
-        send_out(
-            &ctx.accounts.system_program,
-            &ctx.accounts.vault,
-            player.to_account_info(),
-            out,
-            &[b"vault", &[cfg.vault_bump]],
-        )?;
         player.balance = add(player.balance, out)?;
         player.active_value = sub(player.active_value, out)?;
         if c.active && c.value < c.base_price {
@@ -771,9 +742,6 @@ pub struct ClaimReferral<'info> {
     pub player: Account<'info, Player>,
     #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
-    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
-    pub vault: SystemAccount<'info>,
-    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -829,9 +797,6 @@ pub struct Collect<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
-    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
-    pub vault: SystemAccount<'info>,
-    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -842,8 +807,6 @@ pub struct Reinvest<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"player", owner.key().as_ref()], bump = player.bump, has_one = owner)]
     pub player: Account<'info, Player>,
-    #[account(mut, seeds = [b"vault"], bump = config.vault_bump)]
-    pub vault: SystemAccount<'info>,
 }
 
 #[derive(Accounts)]

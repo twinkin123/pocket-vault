@@ -93,10 +93,10 @@ export function makeChain(web3, cfg) {
       [W(owner, true), W(pdas.ref(owner)), referrer ? W(pdas.ref(referrer)) : NONE, R(SYS)], referrer ? pk(referrer).toBytes() : new Uint8Array(32)),
     // No signature from the player: anyone can send these two, and the SOL can only go to that player's Pocket.
     // Referral earnings are paid from the vault; if it cannot cover them, it pays what it has and the rest stays owed.
-    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config()), W(pdas.vault()), R(SYS)]),
+    claimReferral: owner => make('claim_referral', [R(owner), W(pdas.ref(owner)), W(pdas.player(owner)), R(pdas.config())]),
     // `ids` are the creatures to collect from (normally all the player owns).
     collect: (owner, ids) => make('collect',
-      [R(owner), W(pdas.config()), W(pdas.player(owner)), W(pdas.vault()), R(SYS), ...ids.map(i => W(pdas.creature(owner, i)))]),
+      [R(owner), W(pdas.config()), W(pdas.player(owner)), ...ids.map(i => W(pdas.creature(owner, i)))]),
     // In these two, `auth` is whoever signs: the owner's wallet, or the device key.
     // Each stake's earnings go back into that same stake.
     reinvest: (owner, ids, auth = owner) => make('reinvest',

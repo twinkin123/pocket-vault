@@ -88,7 +88,7 @@ invariants('after buying and powering up');
 // ---- collect: out of the vault, into the Pocket, never the wallet
 w = lamports(O); v0 = lamports(P.vault());
 ok('anyone can trigger collect, and it lands in the Pocket', send([ix.collect(O, [6])], [stranger]) === null && pl().balance === 0.01 * SOL && lamports(O) === w);
-ok('  the SOL left the vault, not the player account', v0 - lamports(P.vault()) === 0.01 * SOL);
+ok('  nothing left the vault: collecting only moved a number', lamports(P.vault()) === v0);
 ok('  the running payout total went up', config().totalPaid === 0.01 * SOL && pl().totalEarned === 0.01 * SOL);
 ok('collecting with nothing waiting is refused (6007)', send([ix.collect(O, [6])], [stranger]) === 6007);
 ok('collect cannot be pointed at someone else\'s creature (6023)', (() => { const i = ix.collect(stranger.publicKey, []); i.keys.push({ pubkey: P.creature(O, 6), isSigner: false, isWritable: true }); return send([ix.register(stranger.publicKey), i], [stranger]) === 6023; })());
@@ -220,8 +220,8 @@ invariants('after the vault ran dry');
   ok('a stake under 0.1 SOL pays nothing (the fixed minimum)', send([ix.addValue(F, 6, 0.05 * SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.2 * SOL);
   ok('the next stake pays again: 1 SOL more, 0.05 more owed', send([ix.addValue(F, 6, SOL, 0, I)], [friend]) === null && refOf(I).pending === 0.25 * SOL);
   const wI = lamports(I), tr = lamports(P.treasury()), vv = lamports(P.vault());
-  ok('anyone can trigger the claim; it pays the inviter out of the vault', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.25 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.25 * SOL);
-  ok('  the vault paid and the treasury did not move', vv - lamports(P.vault()) === 0.25 * SOL && lamports(P.treasury()) === tr && lamports(I) === wI);
+  ok('anyone can trigger the claim; it moves a number, not SOL', send([ix.claimReferral(I)], [stranger]) === null && pl(I).balance === 0.25 * SOL && refOf(I).pending === 0 && refOf(I).total === 0.25 * SOL);
+  ok('  the vault did not move and neither did the treasury', lamports(P.vault()) === vv && lamports(P.treasury()) === tr && lamports(I) === wI);
   ok('claiming with nothing owed is refused (6007)', send([ix.claimReferral(I)], [stranger]) === 6007);
   ok('the inviter withdraws it with the usual 5% fee', send([ix.withdraw(I, 0.25 * SOL)], [inviter]) === null && lamports(I) - wI === 0.2375 * SOL - 5000);
 }
