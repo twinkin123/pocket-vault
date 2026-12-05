@@ -34,7 +34,7 @@ button:focus-visible{outline:3px solid var(--vio);outline-offset:3px}
 #bCol:active .corb{transform:scale(.92)}
 .camt{background:#fff;border-radius:999px;padding:4px 16px;display:flex;gap:8px;align-items:baseline;box-shadow:0 6px 18px rgba(20,30,80,.25)}
 .camt small{font-size:13px;color:var(--sub);font-weight:800}.camt b{font-size:19px;font-weight:900;color:#a87400;font-variant-numeric:tabular-nums}
-#toast{position:fixed;left:50%;top:86px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:700;max-width:92vw;text-align:center;z-index:9;visibility:hidden}
+#toast{position:fixed;left:50%;top:86px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:14px;font-weight:700;max-width:92vw;text-align:center;z-index:40;visibility:hidden}
 #tags{position:fixed;inset:0;pointer-events:none;z-index:3}
 #tags div{position:absolute;transform:translate(-50%,-100%);background:rgba(255,255,255,.95);border-radius:999px;padding:3px 11px;font-size:13px;font-weight:900;white-space:nowrap;box-shadow:0 4px 10px rgba(20,30,80,.2)}
 #tags div i{font-style:normal;color:var(--green)}
@@ -213,6 +213,10 @@ box-shadow:0 0 0 6px #6a4fe0,0 0 0 9px #2a1c6a,0 0 0 10px rgba(255,255,255,.5),0
 .evo div{flex:1;min-width:0;text-align:center;padding:6px 2px;border-radius:14px}.evo div.on{background:#fff;box-shadow:0 0 0 2px var(--c,#5a3fd0)}
 .evo img{display:block;width:100%;max-width:76px;aspect-ratio:1;object-fit:contain;margin:0 auto}.evo div.later img{filter:brightness(0);opacity:.28}
 .evo b{display:block;font-size:13px;line-height:1.2;font-weight:900}.evo small{display:block;color:var(--sub);font-weight:700;font-size:12px}.evo i{font-style:normal;color:var(--sub);font-weight:900;font-size:20px}
+/* Computers and tablets: a smaller card in the middle of the screen, shrunk to fit so it never scrolls (game.js fitSheet) */
+@media(min-width:700px){#sheet{top:50%;bottom:auto;width:540px;max-height:none;overflow:hidden;border-radius:28px;padding:18px 18px 20px;opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(calc(var(--fit,1)*.94));transition:transform .22s cubic-bezier(.2,.9,.3,1),opacity .18s}
+#sheet.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(var(--fit,1))}
+#sheet.wide{width:min(820px,92vw)}#sheet.wide .cards{grid-template-columns:repeat(4,1fr)}}
 </style>
 </head>
 <body>

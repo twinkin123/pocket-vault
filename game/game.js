@@ -120,12 +120,14 @@ const cm=new THREE.MeshStandardMaterial({color:'#fff',roughness:1,emissive:'#fff
 // creatures
 // Creature models: one file per form (a GLB, base64 in a .txt), with its texture and, for some, a glow texture.
 const BASE={},loading={},GLL=new GLTFLoader(),GLOW=new Set(['Bud','Bomb','DragonInferno','PoisonBomb','SnakeNaga','Snake','Snakelet','Werewolf','DogPup','DogBark','DogBowwow','CactusBoss','CatMeow','CatLightning','CatBolt']); // forms that have a glow texture (mon/<Form>_em.png)
-function loadForm(id,f){const key=id+':'+f;if(BASE[key])return Promise.resolve();if(loading[key])return loading[key];const fm=F(id,f),TL=new THREE.TextureLoader();
-if(SP[id].old&&f>0)return loading[key]=loadForm(id,0).then(()=>{const B=BASE[id+':0'],r=fm.h/F(id,0).h;BASE[key]=Object.assign({},B,{k:B.k*r,y0:B.y0*r,top:B.top*r,look:fm.look,h:fm.h});});
+function loadForm(id,f){const key=id+':'+f;if(BASE[key])return Promise.resolve();if(loading[key])return loading[key];
+return loading[key]=loadFormOnce(id,f,key).catch(e=>{delete loading[key];throw e;});} // a failed load is forgotten so it is tried again later
+function loadFormOnce(id,f,key){const fm=F(id,f),TL=new THREE.TextureLoader();
+if(SP[id].old&&f>0)return loadForm(id,0).then(()=>{const B=BASE[id+':0'],r=fm.h/F(id,0).h;BASE[key]=Object.assign({},B,{k:B.k*r,y0:B.y0*r,top:B.top*r,look:fm.look,h:fm.h});});
 const tex=n=>TL.loadAsync('mon/'+n+'.png').then(t=>{t.colorSpace=THREE.SRGBColorSpace;return t;});
 const old=SP[id].old,parse=txt=>old?(o=>({scene:o,animations:o.animations.map(c=>{const n=c.clone(),k=[['idle',/Idle$/],['walk',/Walk$/],['jump',/Jump$/],['happy',/Dance$/]].find(([,re])=>re.test(c.name));if(k)n.name=k[0];else if(/Flying$/.test(c.name))n.name='idle';return n;})}))(new FBXLoader().parse(b64(txt).buffer,'mon/'))
 :new Promise((res,rej)=>GLL.parse(b64(txt).buffer,'',res,rej));
-return loading[key]=Promise.all([fetch('mon/'+fm.file+'.txt').then(r=>{if(!r.ok)throw new Error('Could not load '+fm.file);return r.text();}),tex(fm.file),GLOW.has(fm.file)?tex(fm.file+'_em'):null])
+return Promise.all([fetch('mon/'+fm.file+'.txt').then(r=>{if(!r.ok)throw new Error('Could not load '+fm.file);return r.text();}),tex(fm.file),GLOW.has(fm.file)?tex(fm.file+'_em'):null])
 .then(([txt,map,em])=>Promise.resolve(parse(txt)).then(g=>[g,map,em])).then(([g,map,em])=>{const o=g.scene;
 const skin=new THREE.MeshStandardMaterial({map,roughness:.7,emissive:'#ffffff',emissiveMap:em||map,emissiveIntensity:em?.9:.12}),glass=new THREE.MeshPhysicalMaterial({color:'#b8ffb0',transparent:true,opacity:.45,roughness:.05,clearcoat:1});
 o.traverse(m=>{if(m.isMesh){m.material=/glass/i.test(m.name)?glass:skin;m.castShadow=true;m.frustumCulled=false;}});o.updateMatrixWorld(true);
@@ -135,7 +137,7 @@ const rest=box(),mx=new THREE.AnimationMixer(o);mx.clipAction(idle).play();mx.up
 const k=fm.h*1.25/(b.max.y-b.min.y),y0=-b.min.y*k+Math.min(.45,Math.max(0,(b.min.y-rest.min.y)*k));
 BASE[key]={o,k,y0,top:y0+b.max.y*k,h:fm.h,look:fm.look,clips:{idle,walk:clip('walk')||idle,jump:clip('jump')||clip('happy')||idle,dance:clip('happy')||clip('jump')||idle}};});}
 const loadMon=id=>loadForm(id,0);
-async function loadMons(){const keys=[...new Set(st.mons.map(m=>m.sp+':'+formOf(m)))];let n=0;await Promise.all(keys.map(k=>{const [id,f]=k.split(':');return loadForm(id,+f).then(()=>prog(30+Math.round(++n/keys.length*60)));}));}
+async function loadMons(){const keys=[...new Set(st.mons.map(m=>m.sp+':'+formOf(m)))];let n=0;await Promise.all(keys.map(k=>{const [id,f]=k.split(':');return loadForm(id,+f).catch(e=>console.log('model not loaded',k,e)).then(()=>prog(30+Math.round(++n/keys.length*60)));}));}
 function makeMon(key){const B=BASE[key],inner=SkeletonUtils.clone(B.o);inner.scale.multiplyScalar(B.k);inner.position.y=B.y0;const g=new THREE.Group(),pv=new THREE.Group();pv.add(inner);g.add(pv);const mx=new THREE.AnimationMixer(inner);const acts={};for(const k in B.clips)if(B.clips[k])acts[k]=mx.clipAction(B.clips[k]);
 const a={g,pv,mx,acts,cur:null};if(B.look)dress(a,inner,B);return a;}
 // The look of an evolved original creature: tinted skin, an add-on that rides on top of its head, and an aura at its feet.
@@ -248,7 +250,10 @@ $('bCol').onclick=collect;$('bRe').onclick=reinvest;
 // sheets
 const sheet=$('sheet'),shade=$('shade');let open=null;
 let backTo=null;
-function show(html,kind){sheet.innerHTML=html;sheet.classList.add('on');shade.classList.add('on');sheet.scrollTop=0;open=kind;}
+function show(html,kind){sheet.innerHTML=html;sheet.classList.toggle('wide',kind==='shop');sheet.classList.add('on');shade.classList.add('on');sheet.scrollTop=0;open=kind;fitSheet();sheet.querySelectorAll('img').forEach(i=>{if(!i.complete)i.addEventListener('load',fitSheet,{once:true});});}
+// On wider screens the card is centred and scaled down until it fits the screen height, so it never needs scrolling.
+function fitSheet(){if(innerWidth<700){sheet.style.removeProperty('--fit');return;}sheet.style.setProperty('--fit',1);const h=sheet.scrollHeight;sheet.style.setProperty('--fit',Math.max(.5,Math.min(1,innerHeight*.94/h)).toFixed(3));}
+addEventListener('resize',()=>{if(open)fitSheet();});sheet.addEventListener('toggle',fitSheet,true);if(window.ResizeObserver)new ResizeObserver(()=>{if(open)fitSheet();}).observe(sheet);
 function hide(){backTo=null;sheet.classList.remove('on');shade.classList.remove('on');open=null;}
 shade.onclick=()=>{SFX.tap();hide();};
 const head=(t,p)=>'<div class="sh">'+(backTo?'<button class="x bk" data-back aria-label="Back">‹</button>':'')+'<div style="flex:1"><h2>'+esc(t)+'</h2>'+(p?'<p>'+p+'</p>':'')+'</div><button class="x" data-x aria-label="Close">✕</button></div>';
@@ -278,7 +283,7 @@ show(head(monName(m),esc(s.blurb))+'<div class="hero" style="--c:'+s.col+'"><div
 ,'mon');}
 function shopSheet(){const own=id=>st.mons.filter(m=>m.sp===id).length;show(head('Creature shop',(RF()||wantRef())?'A friend invited you. You get the full power you pay for, and the game pays them a share.':'What you pay becomes the creature’s power, locked for '+HOLD+' days. More power earns more.')+tabs('data-stab',shopTab,RARS.map(r=>[r,r,fmt(priceOf(SPECIES.find(x=>x.rar===r)),0)]))+'<div class="cards">'+SPECIES.filter(s=>s.rar===shopTab).map(s=>{const n=own(s.id),p=priceOf(s);return '<div class="cc" style="--c:'+s.col+'"><div class="art"><img alt="'+esc(s.name)+'" src="'+por(s.id)+'"><span class="rib" style="background:'+RAR[s.rar].col+'">'+s.rar+'</span>'+(n?'<span class="own">Owned · '+fmt(st.mons.find(m=>m.sp===s.id).dep,0)+'</span>':'')+'</div><div class="cb"><b>'+esc(s.name)+'</b><small>'+(s.forms.length<2?'Original creature · does not evolve':'Evolves into '+esc(s.forms[1][1])+' and '+esc(s.forms[2][1]))+'</small><button class="btn gold" data-buy="'+s.id+'" '+(funds()<p?'disabled':'')+'>'+(n?'Add '+fmt(p,0):'Buy · '+fmt(p,0))+'</button></div></div>';}).join('')+'</div><p class="fine">Paid from your Pocket first, then your wallet. You can power up a creature you own as many times as you like.</p>','shop');}
 let buying=false;async function buy(id){const sp=SP[id],p=priceOf(sp);const ex=st.mons.find(m=>m.sp===id);if(ex){if(upgrade(ex,1))shopSheet();return;}if(funds()<p){toast('Not enough SOL in your Pocket and wallet');return;}if(LIVE){const sid=spIdx(id),fresh=!st.seen[id];liveDo(()=>[chain.ix.buy(me(),sid,Math.min(liveInfo.balLam,lam(p)),myRef())],()=>{const m=st.mons.find(x=>x.sp===id);if(!m)return;hide();SFX.hatch();const a=actors.find(a=>a.m===m);if(a){a.busy=2.5;play(a,'dance');}reveal(sp,m,fresh);},'wallet');return;}
-if(buying)return;buying=true;toast(sp.name+' is on its way…');try{await loadMon(id);}catch(e){buying=false;toast('Could not load '+sp.name+'. Try again.');return;}buying=false;pay(p);const fresh=!st.seen[id];st.seen[id]=1;const m={u:st.next++,sp:id,dep:0,lv:1,on:false,xp:0,at:Date.now(),lots:[]};addLot(m,worth(sp.rar));st.mons.push(m);save();paint();hide();SFX.hatch();syncActors();const a=actors.find(a=>a.m===m);if(a){a.busy=2.5;play(a,'dance');}
+if(buying)return;buying=true;toast(sp.name+' is on its way…');try{await loadMon(id);}catch(e){console.log('model not loaded',id,e);/* buy anyway: the creature shows once its model loads */}buying=false;pay(p);const fresh=!st.seen[id];st.seen[id]=1;const m={u:st.next++,sp:id,dep:0,lv:1,on:false,xp:0,at:Date.now(),lots:[]};addLot(m,worth(sp.rar));st.mons.push(m);save();paint();hide();SFX.hatch();syncActors();const a=actors.find(a=>a.m===m);if(a){a.busy=2.5;play(a,'dance');}
 reveal(sp,m,fresh);}
 function reveal(sp,m,fresh){const id=sp.id;const rv=$('reveal');rv.style.setProperty('--c',sp.col);$('rImg').src=por(id,formOf(m));$('rImg').alt=monName(m);$('rName').textContent=monName(m);$('rSub').textContent='Your '+rateCount()+' creature'+(rateCount()===1?'':'s')+' now earn '+(+(teamRate()*100).toFixed(2))+'% a day.';$('rGo').textContent='See '+monName(m);$('rGo').onclick=()=>{rv.classList.remove('on');monSheet(m.u);};rv.classList.add('on');}
 // Solana wallet connection: reads an address and balance only. Never asks for keys, signatures or payments.
@@ -341,7 +346,7 @@ const zf=Math.max(1,Math.pow(1.25/C.aspect,.7));
 v.set(Math.sin(T*.12)*1.2,4.6*zf,13.5*zf);camP.lerp(v,1-Math.pow(.002,dt));v.set(0,1.1,-1);camL.lerp(v,1-Math.pow(.002,dt));
 C.position.copy(camP);C.lookAt(camL);
 let ti=0;const sh=open||$('reveal').classList.contains('on')||document.body.classList.contains('gate');
-actors.forEach(a=>{{const f=formOf(a.m);if(f!==a.f&&!a.evo){a.evo=1;loadForm(a.m.sp,f).then(()=>evolve(a,f),()=>{a.evo=0;});}}const g=a.g,fm=F(a.m.sp,a.f);a.mx.update(dt);
+actors.forEach(a=>{{const f=formOf(a.m);if(f!==a.f&&!a.evo&&!(a.retryAt>Date.now())){a.evo=1;loadForm(a.m.sp,f).then(()=>evolve(a,f),()=>{a.evo=0;a.retryAt=Date.now()+1e4;});}}const g=a.g,fm=F(a.m.sp,a.f);a.mx.update(dt);
 if(a.pop>0){a.pop=Math.max(0,a.pop-dt*1.6);g.scale.setScalar(1+Math.sin((1-a.pop)*Math.PI)*.3);}else g.scale.setScalar(1);
 if(a.busy>0){a.busy-=dt;if(a.busy<=0)play(a,'idle');}else{a.wait-=dt;const dx=a.tgt[0]-g.position.x,dz=a.tgt[1]-g.position.z,d=Math.hypot(dx,dz);
 const mv=SP[a.m.sp].move;a.moving=false;
@@ -358,7 +363,7 @@ for(let i=ti;i<tagEl.length;i++)tagEl[i].style.display='none';
 clouds.forEach(c=>{c.position.x+=dt*.5;if(c.position.x>140)c.position.x=-140;});
 for(let i=fx.length-1;i>=0;i--){const f=fx[i];if(f.ring){f.t+=dt;f.m.scale.setScalar(1+f.t*4);f.m.material.opacity=Math.max(0,1-f.t/.9);if(f.t>.9){S.remove(f.m);f.m.geometry.dispose();f.m.material.dispose();fx.splice(i,1);}continue;}f.t+=dt;if(f.t<0)continue;f.v.y-=13*dt;f.m.position.addScaledVector(f.v,dt);f.m.rotation.x+=dt*10;f.m.rotation.z+=dt*7;if(f.t>1.3){S.remove(f.m);fx.splice(i,1);}}
 shownBal+=(st.bal-shownBal)*Math.min(1,dt*6);if(Math.abs(st.bal-shownBal)<.00005)shownBal=st.bal;$('bal').textContent=shownBal>=1e6?(shownBal/1e6).toFixed(2)+'M SOL':fmt(shownBal);
-uiT+=dt;if(uiT>.2){uiT=0;$('pend').textContent=st.auto?'on':fmt(st.pend,st.pend<10?3:2);$('bCol').classList.toggle('ready',st.pend>=.0005&&!st.auto);paint();}
+uiT+=dt;if(uiT>.2){uiT=0;if(open)fitSheet();$('pend').textContent=st.auto?'on':fmt(st.pend,st.pend<10?3:2);$('bCol').classList.toggle('ready',st.pend>=.0005&&!st.auto);paint();}
 saveT+=dt;if(saveT>5){saveT=0;save();}
 R.render(S,C);requestAnimationFrame(step);}
 // boot
